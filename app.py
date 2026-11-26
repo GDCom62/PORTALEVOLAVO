@@ -418,7 +418,7 @@ with aba_hospitalar:
         st.progress(min(peso_acumulado / cap_maxima, 1.0))
         st.caption(f"Capacidade: **{peso_acumulado:.1f} kg** usados / **{cap_maxima:.1f} kg** máximo (Disponível: **{max(peso_restante, 0):.1f} kg**)")
 
-       with st.form("form_tambor_v2", clear_on_submit=True):
+        with st.form("form_tambor_v2", clear_on_submit=True):
             c_f1, c_f2 = st.columns(2)
             with c_f1:
                 hosp_n = st.selectbox("Hospital de Origem:", ["Hospital A", "Hospital B", "Hospital C"])
