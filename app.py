@@ -348,7 +348,7 @@ with aba_hospitalar:
             st.info("Nenhum lote hospitalar em processamento ativo no momento.")
 
     # --- 1. ÁREA SUJA (LAVAGEM COM TRAVA DE PESO E SUJIDADE) ---
-    elif menu_h == "1. Área Suja (Lavagem)":
+   
     elif menu_h == "1. Área Suja (Lavagem)":
         st.header("📥 1. Área Suja - Recebimento e Lavagem")
         col_m1, col_m2 = st.columns(2)
