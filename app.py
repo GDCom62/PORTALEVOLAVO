@@ -339,7 +339,16 @@ with aba_hospitalar:
     )
 
     # --- PAINEL GERAL ---
-        # --- 1. ÁREA SUJA (LAVAGEM COM TRAVA DE PESO E SUJIDADE) ---
+    if menu_h == "Painel Geral":
+        df_l = consultar_sqlite("SELECT id, hospital, status, maquina_lavar, nivel_lavagem, entrada_lavagem FROM lotes_hosp WHERE status != 'Entregue'")
+        if not df_l.empty:
+            st.markdown("### 📈 Lotes em Processamento Ativo")
+            st.dataframe(df_l, use_container_width=True, hide_index=True)
+        else:
+            st.info("Nenhum lote hospitalar em processamento ativo no momento.")
+
+    # --- 1. ÁREA SUJA (LAVAGEM COM TRAVA DE PESO E SUJIDADE) ---
+    elif menu_h == "1. Área Suja (Lavagem)":
     elif menu_h == "1. Área Suja (Lavagem)":
         st.header("📥 1. Área Suja - Recebimento e Lavagem")
         col_m1, col_m2 = st.columns(2)
