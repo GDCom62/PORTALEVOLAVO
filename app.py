@@ -312,7 +312,7 @@ with aba_hospitalar:
         else:
             st.info("Nenhum lote hospitalar em processamento ativo no momento.")
 
-    # --- 1. ÁREA SUJA (LAVAGEM COM TRAVA DE PESO, SUJIDADE E DATA/HORA) ---
+        # --- 1. ÁREA SUJA (LAVAGEM COM TRAVA DE PESO, SUJIDADE E MODO ADMIN) ---
     elif menu_h == "1. Área Suja (Lavagem)":
         st.header("📥 1. Área Suja - Recebimento e Lavagem")
         col_m1, col_m2 = st.columns(2)
@@ -328,20 +328,20 @@ with aba_hospitalar:
         peso_restante = cap_maxima - peso_acumulado
 
         st.progress(min(peso_acumulado / cap_maxima, 1.0))
-        st.caption(f"Capacidade: **{peso_acumulado:.1f} kg** usados / **{cap_maxima:.1f} kg** máximo (Disponível: **{max(peso_restante, 0):.1f} kg**)")
+        st.caption(f"Capacidade: **{peso_acumulado:.2f} kg** usados / **{cap_maxima:.2f} kg** máximo (Disponível: **{max(peso_restante, 0.0):.2f} kg**)")
 
         with st.form("form_tambor_v2", clear_on_submit=True):
             c_f1, c_f2 = st.columns(2)
             with c_f1:
                 hosp_n = st.selectbox("Hospital de Origem:", listar_hospitais())
             with c_f2:
-                peso_in = st.number_input("Peso da Carga (kg):", min_value=0.5, max_value=cap_maxima, step=0.5)
+                peso_in = st.number_input("Peso da Carga (kg):", min_value=0.1, max_value=float(cap_maxima), value=10.0, step=0.1, format="%.2f")
             
             if st.form_submit_button("➕ Adicionar ao Tambor"):
-                if (peso_acumulado + peso_in) > cap_maxima:
+                if (peso_acumulado + float(peso_in)) > cap_maxima:
                     st.error(f"🚫 Capacidade excedida! Máximo permitido: {cap_maxima} kg.")
                 else:
-                    st.session_state.tambor.append({"h": hosp_n, "p": peso_in, "s": suj_sel, "n": nivel_auto})
+                    st.session_state.tambor.append({"h": hosp_n, "p": float(peso_in), "s": suj_sel, "n": nivel_auto})
                     st.rerun()
 
         if st.session_state.tambor:
@@ -349,7 +349,8 @@ with aba_hospitalar:
             df_t.columns = ["Hospital", "Peso (kg)", "Sujidade", "Nível de Lavagem"]
             st.dataframe(df_t, use_container_width=True, hide_index=True)
             
-            dt_lav_str = seletor_data_hora("Início da Lavagem", "lav_in")
+            # Chama a função que libera o seletor de operador e data/hora apenas para o Admin
+            op_lavador, dt_lav_str = obter_operador_e_horario("Início da Lavagem", "lav_in")
             
             c_btn1, c_btn2 = st.columns(2)
             if c_btn1.button("🗑️ Limpar Tambor", use_container_width=True):
@@ -360,13 +361,13 @@ with aba_hospitalar:
                     executar_sqlite(
                         """INSERT INTO lotes_hosp (hospital, peso_entrada, maquina_lavar, sujidade, nivel_lavagem, status, entrada_lavagem, op_area_suja) 
                         VALUES (:h, :p, :m, :s, :n, 'Lavando', :dt, :op)""",
-                        {"h": item['h'], "p": item['p'], "m": maq_sel, "s": item['s'], "n": item['n'], "dt": dt_lav_str, "op": st.session_state['usuario_nome']}
+                        {"h": item['h'], "p": float(item['p']), "m": maq_sel, "s": item['s'], "n": item['n'], "dt": dt_lav_str, "op": op_lavador}
                     )
                 st.session_state.tambor = []
-                st.success("✅ Lavagem iniciada e horário registrado!")
+                st.success(f"✅ Lavagem iniciada por **{op_lavador}** e horário registrado!")
                 st.rerun()
 
-    # --- 2. BARREIRA SANITÁRIA & SECAGEM ---
+       # --- 2. BARREIRA SANITÁRIA & SECAGEM (COM MODO ADMIN) ---
     elif menu_h == "2. Barreira e Secagem":
         st.header("🔥 2. Barreira Sanitária e Secadoras (Área Limpa)")
         col_s1, col_s2 = st.columns(2)
@@ -378,13 +379,16 @@ with aba_hospitalar:
                 opcoes_lav = {f"Lote #{r['id']} | {r['hospital']} ({r['peso_entrada']}kg) - {r['maquina_lavar']}": r['id'] for _, r in df_lavando.iterrows()}
                 lote_rec_sel = st.selectbox("Lote Centrifugado:", list(opcoes_lav.keys()), key="sel_rec_barreira")
                 secadora_dest = st.selectbox("Secadora Destino:", ["Secadora 01 (100kg)", "Secadora 02 (100kg)", "Secadora 03 (60kg)", "Secadora 04 (50kg)"])
-                dt_sec_in = seletor_data_hora("Saída Lavagem / Entrada Secagem", "sec_in")
+                
+                # Libera seleção/digitação de operador e data/hora para o Admin
+                op_secador, dt_sec_in = obter_operador_e_horario("Saída Lavagem / Entrada Secagem", "sec_in")
                 
                 if st.button("✅ Iniciar Secagem", use_container_width=True):
                     executar_sqlite(
                         "UPDATE lotes_hosp SET status='Secando', saida_lavagem=:dt, entrada_secagem=:dt, secadora=:sec, op_area_limpa=:op WHERE id=:id",
-                        {"dt": dt_sec_in, "sec": secadora_dest, "op": st.session_state['usuario_nome'], "id": opcoes_lav[lote_rec_sel]}
+                        {"dt": dt_sec_in, "sec": secadora_dest, "op": op_secador, "id": opcoes_lav[lote_rec_sel]}
                     )
+                    st.success(f"✅ Secagem iniciada por **{op_secador}**!")
                     st.rerun()
             else:
                 st.info("Nenhuma roupa lavando no momento.")
@@ -395,14 +399,21 @@ with aba_hospitalar:
             if not df_secando.empty:
                 opcoes_sec = {f"Lote #{r['id']} | {r['hospital']} - {r['secadora']}": r['id'] for _, r in df_secando.iterrows()}
                 lote_fim_sec = st.selectbox("Lote Seco:", list(opcoes_sec.keys()), key="sel_fim_sec")
-                dt_sec_out = seletor_data_hora("Fim da Secagem", "sec_out")
+                
+                # Permite ajustar data/hora de fim da secagem no modo Admin
+                _, dt_sec_out = obter_operador_e_horario("Fim da Secagem", "sec_out")
                 
                 if st.button("🧺 Liberar p/ Dobra", use_container_width=True):
-                    executar_sqlite("UPDATE lotes_hosp SET status='Aguardando Dobra', saida_secagem=:dt, entrada_dobra=:dt WHERE id=:id", {"dt": dt_sec_out, "id": opcoes_sec[lote_fim_sec]})
+                    executar_sqlite(
+                        "UPDATE lotes_hosp SET status='Aguardando Dobra', saida_secagem=:dt, entrada_dobra=:dt WHERE id=:id", 
+                        {"dt": dt_sec_out, "id": opcoes_sec[lote_fim_sec]}
+                    )
+                    st.success("✅ Lote seco e liberado para a dobra!")
                     st.rerun()
             else:
                 st.info("Nenhuma secadora em operação.")
-    # --- 3. DOBRA E PASSADEIRA (CONTAGEM INDIVIDUAL POR COLABORADOR) ---
+
+       # --- 3. DOBRA E PASSADEIRA (CONTAGEM INDIVIDUAL POR COLABORADOR - MODO ADMIN) ---
     elif menu_h == "3. Dobra e Passadeira":
         st.header("🧺 3. Dobra e Passadeira - Contagem por Colaborador")
         
@@ -418,11 +429,13 @@ with aba_hospitalar:
             
             with col_d1:
                 st.subheader("✍️ Lançar Produção Individual")
+                
+                # Fica fora do st.form para permitir atualizar o campo "Digitar outro nome" na hora
+                nome_colab, dt_reg_dob = obter_operador_e_horario("Dobra/Passadeira", "dob_reg")
+                
                 with st.form("form_dobra_individual", clear_on_submit=True):
-                    nome_colab = st.text_input("Nome do Colaborador (Dobra/Passadeira):", value=st.session_state['usuario_nome'])
                     cat_peca = st.selectbox("Categoria do Enxoval:", ITENS_DOBRAGEM)
-                    qtd_dobrada = st.number_input("Quantidade Dobrada (peças):", min_value=1, step=1)
-                    dt_reg_dob = seletor_data_hora("Registro da Contagem", "dob_reg")
+                    qtd_dobrada = st.number_input("Quantidade Dobrada (peças):", min_value=1, value=1, step=1)
                     
                     if st.form_submit_button("➕ Registrar Contagem do Colaborador", use_container_width=True):
                         if nome_colab.strip():
@@ -432,10 +445,10 @@ with aba_hospitalar:
                                 {
                                     "lid": id_lote_dob, "h": hosp_lote_dob, 
                                     "col": nome_colab.strip(), "cat": cat_peca, 
-                                    "qtd": qtd_dobrada, "dt": dt_reg_dob
+                                    "qtd": int(qtd_dobrada), "dt": dt_reg_dob
                                 }
                             )
-                            st.success(f"✅ +{qtd_dobrada} {cat_peca}(s) registrados para {nome_colab}!")
+                            st.success(f"✅ +{qtd_dobrada} {cat_peca}(s) registrados para **{nome_colab}**!")
                             st.rerun()
                         else:
                             st.error("Informe o nome do colaborador.")
@@ -453,7 +466,7 @@ with aba_hospitalar:
                         st.dataframe(df_contagem, use_container_width=True, hide_index=True)
                         
                     st.markdown("---")
-                    dt_fim_dob = seletor_data_hora("Conclusão da Dobra", "dob_fim")
+                    _, dt_fim_dob = obter_operador_e_horario("Conclusão da Dobra", "dob_fim")
                     if st.button("✅ Finalizar Dobra e Liberar p/ Ensacamento", type="primary", use_container_width=True):
                         executar_sqlite(
                             "UPDATE lotes_hosp SET status='Pronto p/ Gaiola', saida_dobra=:dt WHERE id=:id",
@@ -466,7 +479,7 @@ with aba_hospitalar:
         else:
             st.info("Nenhum lote aguardando dobra ou passadeira no momento.")
 
-    # --- 4. ENSACAMENTO, GAIOLAS E EXPEDIÇÃO MOTORISTA ---
+       # --- 4. ENSACAMENTO, GAIOLAS E EXPEDIÇÃO MOTORISTA (COM MODO ADMIN) ---
     elif menu_h == "4. Gaiolas e Expedição":
         st.header("🚚 4. Ensacamento, Gaiolas e Saída Motorista")
         
@@ -476,9 +489,9 @@ with aba_hospitalar:
             df_prontos = consultar_sqlite("SELECT id, hospital, peso_entrada FROM lotes_hosp WHERE status='Pronto p/ Gaiola'")
             
             if not df_prontos.empty:
-                opcoes_gai = {f"Lote #{r['id']} | {r['hospital']} (Entrada: {r['peso_entrada']}kg)": (r['id'], r['hospital']) for _, r in df_prontos.iterrows()}
+                opcoes_gai = {f"Lote #{r['id']} | {r['hospital']} (Entrada: {r['peso_entrada']}kg)": (r['id'], r['hospital'], r['peso_entrada']) for _, r in df_prontos.iterrows()}
                 lote_gai_sel = st.selectbox("Selecione o Lote Ensacado:", list(opcoes_gai.keys()), key="sel_lote_gaiola")
-                id_lote_gai, hosp_lote_gai = opcoes_gai[lote_gai_sel]
+                id_lote_gai, hosp_lote_gai, peso_ent_ref = opcoes_gai[lote_gai_sel]
                 
                 df_itens_gai = consultar_sqlite("SELECT categoria, SUM(quantidade) as total FROM contagem_dobra WHERE lote_id=:lid GROUP BY categoria", {"lid": id_lote_gai})
                 if not df_itens_gai.empty:
@@ -490,14 +503,20 @@ with aba_hospitalar:
                     with c_g1:
                         num_gaiola = st.text_input("Identificação / N° da Gaiola:", placeholder="Ex: GAIOLA-04")
                     with c_g2:
-                        peso_final = st.number_input("Peso Líquido Final (kg):", min_value=0.5, step=0.5)
+                        peso_final = st.number_input(
+                            "Peso Líquido Final (kg):", 
+                            min_value=0.1, 
+                            value=float(peso_ent_ref) if peso_ent_ref else 10.0, 
+                            step=0.1, 
+                            format="%.2f"
+                        )
                         
                     if st.form_submit_button("🔒 Lacrar Gaiola para Transporte", use_container_width=True):
                         if num_gaiola.strip():
                             etiqueta_gaiola = f"{hosp_lote_gai.upper()} - {num_gaiola.strip().upper()}"
                             executar_sqlite(
                                 "UPDATE lotes_hosp SET status='Na Gaiola', gaiola_num=:g, peso_saida=:ps WHERE id=:id",
-                                {"g": etiqueta_gaiola, "ps": peso_final, "id": id_lote_gai}
+                                {"g": etiqueta_gaiola, "ps": float(peso_final), "id": id_lote_gai}
                             )
                             st.success(f"✅ Gaiola **{etiqueta_gaiola}** fechada e pronta na doca de expedição!")
                             st.rerun()
@@ -517,8 +536,7 @@ with aba_hospitalar:
                 gaiola_entrega = st.selectbox("Selecione a Gaiola para Embarque:", list(opcoes_doca.keys()))
                 id_entrega = opcoes_doca[gaiola_entrega]
                 
-                motorista = st.text_input("Nome do Motorista Responsável:")
-                dt_saida_mot = seletor_data_hora("Saída da Doca / Entrega", "mot_saida")
+                motorista, dt_saida_mot = obter_operador_e_horario("Motorista / Saída da Doca", "mot_saida")
                 
                 if st.button("🚚 Registrar Saída do Motorista (Entrega)", type="primary", use_container_width=True):
                     if motorista.strip():
@@ -532,6 +550,7 @@ with aba_hospitalar:
                         st.error("Informe o nome do motorista antes de liberar a saída.")
             else:
                 st.info("Nenhuma gaiola aguardando transporte na doca.")
+
     # --- 5. RELATÓRIOS DE PRODUTIVIDADE + FINANCEIRO ---
     elif menu_h == "5. Relatórios e Produtividade":
         st.header("📊 5. Relatórios de Produtividade e Desempenho")
