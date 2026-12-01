@@ -377,7 +377,7 @@ with aba_hospitalar:
         with st.form("form_tambor_v2", clear_on_submit=True):
             c_f1, c_f2 = st.columns(2)
             with c_f1:
-                hosp_n = st.selectbox("Hospital de Origem:", ["Hospital A", "Hospital B", "Hospital C"])
+                hosp_n = st.selectbox("Hospital de Origem:", listar_hospitais())
             with c_f2:
                 peso_in = st.number_input("Peso da Carga (kg):", min_value=0.5, max_value=cap_maxima, step=0.5)
             
@@ -397,6 +397,10 @@ with aba_hospitalar:
             if c_btn1.button("🗑️ Limpar Tambor", use_container_width=True):
                 st.session_state.tambor = []
                 st.rerun()
+                
+                c_dt1, c_dt2 = st.columns(2)
+                dt_lav_in = c_dt1.date_input("Data Entrada Lavagem:", datetime.date.today(), key="dt_lav_in")
+                hr_lav_in = c_dt2.time_input("Hora Entrada Lavagem:", dt_internal.now().time(), key="hr_lav_in")
             if c_btn2.button("🚀 INICIAR LAVAGEM E CENTRIFUGAÇÃO", type="primary", use_container_width=True):
                 dt_agora = dt_internal.now().strftime("%Y-%m-%d %H:%M:%S")
                 for item in st.session_state.tambor:
@@ -766,21 +770,67 @@ with aba_hospitalar:
                 use_container_width=True
             )
 
-    # --- GESTÃO INTERNA ---
+       # --- GESTÃO INTERNA (OPERADORES E HOSPITAIS) ---
     elif menu_h == "⚙️ Gestão Interna":
         st.header("⚙️ Gestão Administrativa Local")
-        with st.expander("Cadastrar Novo Operador no Banco Local"):
+        
+        col_adm1, col_adm2 = st.columns(2)
+        
+        # Coluna 1: Gerenciar Hospitais (Adicionar, Renomear e Excluir)
+        with col_adm1:
+            st.subheader("🏥 Cadastro e Edição de Hospitais")
+            
+            with st.form("form_novo_hosp", clear_on_submit=True):
+                novo_h = st.text_input("Novo Hospital:")
+                if st.form_submit_button("➕ Adicionar Hospital", use_container_width=True):
+                    if novo_h.strip():
+                        try:
+                            executar_sqlite("INSERT INTO hospitais (nome) VALUES (:n)", {"n": novo_h.strip()})
+                            st.success(f"Hospital '{novo_h}' cadastrado!")
+                            st.rerun()
+                        except Exception:
+                            st.error("Este hospital já está cadastrado.")
+            
+            st.markdown("---")
+            lista_h = listar_hospitais()
+            if lista_h:
+                hosp_editar = st.selectbox("Selecione um Hospital para Editar:", lista_h, key="sel_edit_hosp")
+                novo_nome_h = st.text_input("Novo Nome para o Hospital:", value=hosp_editar, key="inp_edit_hosp")
+                
+                c_eh1, c_eh2 = st.columns(2)
+                if c_eh1.button("✏️ Salvar Novo Nome", use_container_width=True):
+                    if novo_nome_h.strip() and novo_nome_h.strip() != hosp_editar:
+                        try:
+                            executar_sqlite("UPDATE hospitais SET nome=:novo WHERE nome=:antigo", {"novo": novo_nome_h.strip(), "antigo": hosp_editar})
+                            executar_sqlite("UPDATE lotes_hosp SET hospital=:novo WHERE hospital=:antigo", {"novo": novo_nome_h.strip(), "antigo": hosp_editar})
+                            executar_sqlite("UPDATE contagem_dobra SET hospital=:novo WHERE hospital=:antigo", {"novo": novo_nome_h.strip(), "antigo": hosp_editar})
+                            st.success("Nome atualizado em todo o sistema!")
+                            st.rerun()
+                        except Exception:
+                            st.error("Já existe um hospital com este nome.")
+                            
+                if c_eh2.button("🗑️ Excluir Hospital", use_container_width=True):
+                    if len(lista_h) > 1:
+                        executar_sqlite("DELETE FROM hospitais WHERE nome=:n", {"n": hosp_editar})
+                        st.warning(f"Hospital '{hosp_editar}' removido!")
+                        st.rerun()
+                    else:
+                        st.error("Deve haver pelo menos 1 hospital cadastrado.")
+
+        # Coluna 2: Gerenciar Operadores
+        with col_adm2:
+            st.subheader("👷 Cadastro de Operadores")
             with st.form("form_novo_op_h", clear_on_submit=True):
                 n = st.text_input("Nome do Operador (Login):")
                 s = st.text_input("Senha de Acesso:", type="password")
                 f = st.selectbox("Função Designada:", ["Operador", "Motorista", "Administrador"])
-                if st.form_submit_button("Salvar Operador"):
+                if st.form_submit_button("💾 Salvar Operador", use_container_width=True):
                     if n and s:
                         try:
                             executar_sqlite("INSERT INTO operadores (nome, senha, funcao) VALUES (:n, :s, :f)", {"n": n, "s": s, "f": f})
-                            st.success(f"Operador '{n}' registrado com êxito!")
+                            st.success(f"Operador '{n}' registrado!")
                         except Exception:
-                            st.error("Erro: Este nome de usuário já existe no sistema.")
+                            st.error("Este usuário já existe.")
 
 # ==============================================================================
 # CÓDIGO - APP 2: PLANO DE AÇÃO 5W2H (SUPABASE NUVEM)
