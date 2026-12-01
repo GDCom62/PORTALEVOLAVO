@@ -87,22 +87,35 @@ def seletor_data_hora(label, chave):
         return perfil in ['administrador', 'diretoria', 'admin']
 
 def obter_operador_e_horario(label_etapa, chave):
-    usuario_logado = st.session_state['usuario_nome']
+    usuario_logado = st.session_state.get('usuario_nome', 'Operador')
     
     if eh_admin():
-        st.info("🔓 **Modo Administrador:** Você pode alterar o operador responsável e a data/hora do lançamento.")
-        op_resp = st.text_input(f"Operador Responsável ({label_etapa}):", value=usuario_logado, key=f"op_{chave}")
+        st.info("🔓 **Modo Administrador:** Selecione ou digite o operador e ajuste a data/hora do lançamento.")
+        
+        # Busca os operadores cadastrados no banco
+        df_ops = consultar_sqlite("SELECT nome FROM operadores ORDER BY nome ASC")
+        lista_ops = df_ops['nome'].tolist() if not df_ops.empty else []
+        if usuario_logado not in lista_ops:
+            lista_ops.insert(0, usuario_logado)
+        lista_ops.append("➕ Digitar outro nome...")
+        
+        c_op1, c_op2 = st.columns(2)
+        with c_op1:
+            op_escolhido = st.selectbox(f"Operador ({label_etapa}):", lista_ops, key=f"sel_op_{chave}")
+        with c_op2:
+            if op_escolhido == "➕ Digitar outro nome...":
+                op_final = st.text_input("Digite o nome do operador:", key=f"txt_op_{chave}")
+            else:
+                op_final = op_escolhido
+                st.text_input("Operador Selecionado:", value=op_final, disabled=True, key=f"dis_op_{chave}")
+                
         dt_str = seletor_data_hora(label_etapa, chave)
-        return op_resp.strip(), dt_str
+        return (op_final.strip() if op_final else usuario_logado), dt_str
     else:
         dt_agora = dt_internal.now().strftime("%Y-%m-%d %H:%M:%S")
         st.caption(f"👤 **Operador:** {usuario_logado} | 🕒 **Horário Automático:** {dt_agora}")
         return usuario_logado, dt_agora
 
-    c1, c2 = st.columns(2)
-    d = c1.date_input(f"Data ({label}):", datetime.date.today(), key=f"d_{chave}")
-    h = c2.time_input(f"Hora ({label}):", dt_internal.now().time(), key=f"h_{chave}")
-    return f"{d.strftime('%Y-%m-%d')} {h.strftime('%H:%M:%S')}"
 
 def obter_imagem_base64(caminho_arquivo):
     try:
