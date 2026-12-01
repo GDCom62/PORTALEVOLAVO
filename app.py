@@ -557,7 +557,69 @@ with aba_hospitalar:
         
         df_lotes = consultar_sqlite("SELECT * FROM lotes_hosp")
         df_dobras = consultar_sqlite("SELECT * FROM contagem_dobra")
-        
+    # Botões de Simulação de Dados (Visível apenas para Administrador)
+        if eh_admin():
+            with st.expander("🧪 Simulador de Dados para Visualizar o Relatório (Modo Admin)"):
+                c_sim1, c_sim2 = st.columns(2)
+                if c_sim1.button("📥 Gerar 3 Lotes de Exemplo Completos", use_container_width=True):
+                    # Lote 1: Hospital A (Entregue)
+                    executar_sqlite("""
+                        INSERT INTO lotes_hosp 
+                        (hospital, peso_entrada, maquina_lavar, sujidade, nivel_lavagem, status, 
+                         entrada_lavagem, saida_lavagem, op_area_suja, secadora, entrada_secagem, 
+                         saida_secagem, op_area_limpa, entrada_dobra, saida_dobra, peso_saida, 
+                         gaiola_num, motorista_nome, saida_motorista)
+                        VALUES 
+                        ('Hospital A', 85.0, 'Lavadora 01 (120kg)', 'Muita Sujidade', 'Nível Máximo de Lavagem', 'Entregue',
+                         '2026-12-01 07:00:00', '2026-12-01 07:50:00', 'Carlos Silva', 'Secadora 01 (100kg)',
+                         '2026-12-01 07:55:00', '2026-12-01 08:40:00', 'Mariana Costa', '2026-12-01 08:45:00',
+                         '2026-12-01 09:30:00', 81.5, 'HOSPITAL A - GAIOLA-01', 'Roberto Mota', '2026-12-01 10:00:00')
+                    """)
+                    id_sim1 = consultar_sqlite("SELECT MAX(id) as mid FROM lotes_hosp").iloc[0]['mid']
+                    executar_sqlite("INSERT INTO contagem_dobra (lote_id, hospital, colaborador, categoria, quantidade, data_hora) VALUES (:id, 'Hospital A', 'Ana Paula', 'Lençol', 45, '2026-12-01 09:10:00')", {"id": int(id_sim1)})
+                    executar_sqlite("INSERT INTO contagem_dobra (lote_id, hospital, colaborador, categoria, quantidade, data_hora) VALUES (:id, 'Hospital A', 'Juliana Reis', 'Fronha', 60, '2026-12-01 09:20:00')", {"id": int(id_sim1)})
+
+                    # Lote 2: Hospital B (Entregue)
+                    executar_sqlite("""
+                        INSERT INTO lotes_hosp 
+                        (hospital, peso_entrada, maquina_lavar, sujidade, nivel_lavagem, status, 
+                         entrada_lavagem, saida_lavagem, op_area_suja, secadora, entrada_secagem, 
+                         saida_secagem, op_area_limpa, entrada_dobra, saida_dobra, peso_saida, 
+                         gaiola_num, motorista_nome, saida_motorista)
+                        VALUES 
+                        ('Hospital B', 60.0, 'Lavadora 04 (60kg)', 'Pouca Sujidade', 'Nível Médio de Lavagem', 'Entregue',
+                         '2026-12-01 08:00:00', '2026-12-01 08:35:00', 'Carlos Silva', 'Secadora 03 (60kg)',
+                         '2026-12-01 08:40:00', '2026-12-01 09:15:00', 'Mariana Costa', '2026-12-01 09:20:00',
+                         '2026-12-01 10:00:00', 58.0, 'HOSPITAL B - GAIOLA-02', 'Roberto Mota', '2026-12-01 10:30:00')
+                    """)
+                    id_sim2 = consultar_sqlite("SELECT MAX(id) as mid FROM lotes_hosp").iloc[0]['mid']
+                    executar_sqlite("INSERT INTO contagem_dobra (lote_id, hospital, colaborador, categoria, quantidade, data_hora) VALUES (:id, 'Hospital B', 'Ana Paula', 'Capote', 30, '2026-12-01 09:45:00')", {"id": int(id_sim2)})
+                    executar_sqlite("INSERT INTO contagem_dobra (lote_id, hospital, colaborador, categoria, quantidade, data_hora) VALUES (:id, 'Hospital B', 'Juliana Reis', 'Toalha', 50, '2026-12-01 09:55:00')", {"id": int(id_sim2)})
+
+                    # Lote 3: Hospital C (Na Gaiola)
+                    executar_sqlite("""
+                        INSERT INTO lotes_hosp 
+                        (hospital, peso_entrada, maquina_lavar, sujidade, nivel_lavagem, status, 
+                         entrada_lavagem, saida_lavagem, op_area_suja, secadora, entrada_secagem, 
+                         saida_secagem, op_area_limpa, entrada_dobra, saida_dobra, peso_saida, gaiola_num)
+                        VALUES 
+                        ('Hospital C', 45.0, 'Lavadora 05 (50kg)', 'Quase Nenhuma Sujidade', 'Nível Baixo de Lavagem', 'Na Gaiola',
+                         '2026-12-01 09:00:00', '2026-12-01 09:25:00', 'Marcos Lima', 'Secadora 04 (50kg)',
+                         '2026-12-01 09:30:00', '2026-12-01 10:00:00', 'Fernanda Alves', '2026-12-01 10:05:00',
+                         '2026-12-01 10:40:00', 43.5, 'HOSPITAL C - GAIOLA-03')
+                    """)
+                    id_sim3 = consultar_sqlite("SELECT MAX(id) as mid FROM lotes_hosp").iloc[0]['mid']
+                    executar_sqlite("INSERT INTO contagem_dobra (lote_id, hospital, colaborador, categoria, quantidade, data_hora) VALUES (:id, 'Hospital C', 'Ana Paula', 'Lençol', 25, '2026-12-01 10:30:00')", {"id": int(id_sim3)})
+
+                    st.success("✅ Dados fictícios gerados! Veja as tabelas abaixo.")
+                    st.rerun()
+
+                if c_sim2.button("🗑️ Limpar Todos os Dados de Teste", use_container_width=True):
+                    executar_sqlite("DELETE FROM contagem_dobra")
+                    executar_sqlite("DELETE FROM lotes_hosp")
+                    st.warning("🧹 Banco de lotes zerado para início da operação real!")
+                    st.rerun()
+      
         if df_lotes.empty:
             st.info("Ainda não existem lotes registrados para gerar indicadores.")
         else:
