@@ -225,7 +225,7 @@ if not st.session_state['logado']:
             else:
                 res_sqlite = consultar_sqlite("SELECT nome, funcao FROM operadores WHERE nome=:u AND senha=:s", {"u": email_input, "s": senha_input})
                 if not res_sqlite.empty:
-                    st.session_state.update({'logado': True, 'usuario_nome': res_sqlite.iloc['nome'], 'usuario_funcao': res_sqlite.iloc['funcao']})
+                    st.session_state.update({'logado': True, 'usuario_nome': res_sqlite.iloc[0]['nome'], 'usuario_funcao': res_sqlite.iloc[0]['funcao']})
                     st.rerun()
                 else:
                     st.error("❌ Credenciais incorretas.")
