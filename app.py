@@ -238,7 +238,7 @@ if not st.session_state['logado']:
 # ==============================================================================
 # 5. CABEÇALHO E ABAS PRINCIPAIS DO SISTEMA
 # ==============================================================================
-col_top1, col_top2 = st.columns()
+col_top1, col_top2 = st.columns([5, 1])
 with col_top1:
     st.markdown(f"👤 **Operador:** {st.session_state['usuario_nome']} | **Perfil:** {st.session_state['usuario_funcao']}")
 with col_top2:
