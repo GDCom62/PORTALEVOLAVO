@@ -82,6 +82,23 @@ NIVEIS_SUJIDADE = {
 }
 
 def seletor_data_hora(label, chave):
+    def eh_admin():
+    perfil = str(st.session_state.get('usuario_funcao', '')).strip().lower()
+    return perfil in ['administrador', 'diretoria', 'admin']
+
+def obter_operador_e_horario(label_etapa, chave):
+    usuario_logado = st.session_state['usuario_nome']
+    
+    if eh_admin():
+        st.info("🔓 **Modo Administrador:** Você pode alterar o operador responsável e a data/hora do lançamento.")
+        op_resp = st.text_input(f"Operador Responsável ({label_etapa}):", value=usuario_logado, key=f"op_{chave}")
+        dt_str = seletor_data_hora(label_etapa, chave)
+        return op_resp.strip(), dt_str
+    else:
+        dt_agora = dt_internal.now().strftime("%Y-%m-%d %H:%M:%S")
+        st.caption(f"👤 **Operador:** {usuario_logado} | 🕒 **Horário Automático:** {dt_agora}")
+        return usuario_logado, dt_agora
+
     c1, c2 = st.columns(2)
     d = c1.date_input(f"Data ({label}):", datetime.date.today(), key=f"d_{chave}")
     h = c2.time_input(f"Hora ({label}):", dt_internal.now().time(), key=f"h_{chave}")
