@@ -558,7 +558,8 @@ with aba_hospitalar:
         df_lotes = consultar_sqlite("SELECT * FROM lotes_hosp")
         df_dobras = consultar_sqlite("SELECT * FROM contagem_dobra")
     # Botões de Simulação de Dados (Visível apenas para Administrador)
-        if eh_admin():
+                # Substitua "if eh_admin():" na linha 561 por esta linha:
+        if str(st.session_state.get('usuario_funcao', '')).strip().lower() in ['administrador', 'diretoria', 'admin']:
             with st.expander("🧪 Simulador de Dados para Visualizar o Relatório (Modo Admin)"):
                 c_sim1, c_sim2 = st.columns(2)
                 if c_sim1.button("📥 Gerar 3 Lotes de Exemplo Completos", use_container_width=True):
