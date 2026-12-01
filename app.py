@@ -161,6 +161,76 @@ def init_databases():
     )''')
 
 init_databases()
+# ==============================================================================
+# INICIALIZAÇÃO DAS TABELAS DE INSUMOS, ESTOQUE, COSTURA E FROTA
+# ==============================================================================
+def init_modulos_extras():
+    # 1. Gás (7 Cilindros Copagás)
+    executar_sqlite('''CREATE TABLE IF NOT EXISTS consumo_gas (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT, turno_obs TEXT,
+        c1 REAL, c2 REAL, c3 REAL, c4 REAL, c5 REAL, c6 REAL, c7 REAL,
+        consumo_kg REAL, abastecimento_kg REAL
+    )''')
+    
+    # 2. Água (3 Hidrômetros: MED 01, MED 02, MED 03)
+    executar_sqlite('''CREATE TABLE IF NOT EXISTS consumo_agua (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT,
+        med01 REAL, med02 REAL, med03 REAL,
+        consumo_m3 REAL
+    )''')
+    
+    # 3. Estoque de Químicos (Loja 104) e Consumíveis (Sala Materiais)
+    executar_sqlite('''CREATE TABLE IF NOT EXISTS estoque_insumos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, local TEXT, fabricante TEXT,
+        item TEXT UNIQUE, categoria TEXT, unidade TEXT,
+        estoque_minimo REAL, saldo_atual REAL, ultima_atualizacao TEXT
+    )''')
+    executar_sqlite('''CREATE TABLE IF NOT EXISTS mov_estoque (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT, item TEXT,
+        tipo TEXT, quantidade REAL, responsavel TEXT
+    )''')
+    
+    # Pré-cadastra os seus produtos reais da planilha se o estoque estiver vazio
+    if consultar_sqlite("SELECT * FROM estoque_insumos").empty:
+        itens_iniciais = [
+            ("LOJA 104", "INFINITY", "ALK SUPLA / HM-501", "Desincrustante alcalino", "Bombona", 3.0, 12.0),
+            ("LOJA 104", "INFINITY", "DTEX PLUS", "Detergente Neutro", "Bombona", 3.0, 5.0),
+            ("LOJA 104", "INFINITY", "SOUR PLUS / LQ-2006", "Neutralizante", "Bombona", 2.0, 2.0),
+            ("LOJA 104", "INFINITY", "OXY", "Alvejante peróxido", "Bombona", 3.0, 2.0),
+            ("LOJA 104", "INFINITY", "OXY APA / HM-905", "Ácido peracético", "Bombona", 3.0, 8.0),
+            ("LOJA 104", "ITACLEAN", "HIPOCLORITO", "Hipoclorito", "Bombona", 1.0, 1.0),
+            ("LOJA 104", "ITACLEAN", "SODA CÁUSTICA", "Soda Cáustica", "Bombona", 1.0, 2.0),
+            ("LOJA 104", "GERAL", "AMACIANTE 5L", "Amaciante", "Galão", 5.0, 12.0),
+            ("Sala Materiais", "URCA", "URCA MAX 4 Kg", "Sabão em pó", "Pacote", 5.0, 4.0),
+            ("Sala Materiais", "SURF", "SURF 7 L", "Lava roupa líquido", "Galão", 10.0, 2.0),
+            ("Sala Materiais", "PLÁSTICOS", "SACO PLÁSTICO 200L VERMELHO", "Saco de lixo", "Cento", 20.0, 103.0),
+            ("Sala Materiais", "PICOFLEX", "BOBINA PICOFLEX 50x70", "Embalagem", "Bobina", 10.0, 41.0),
+            ("Sala Materiais", "PICOFLEX", "BOBINA PICOFLEX 60x90", "Embalagem", "Bobina", 10.0, 1.0),
+            ("Sala Materiais", "PICOFLEX", "BOBINA PICOFLEX 40x60", "Embalagem", "Bobina", 5.0, 29.0)
+        ]
+        dt_hoje = datetime.date.today().strftime('%Y-%m-%d')
+        for loc, fab, it, cat, un, min_e, sal in itens_iniciais:
+            executar_sqlite(
+                """INSERT INTO estoque_insumos (local, fabricante, item, categoria, unidade, estoque_minimo, saldo_atual, ultima_atualizacao)
+                VALUES (:l, :f, :i, :c, :u, :m, :s, :dt)""",
+                {"l": loc, "f": fab, "i": it, "c": cat, "u": un, "m": min_e, "s": sal, "dt": dt_hoje}
+            )
+
+    # 4. Controle de Reparos de Costura
+    executar_sqlite('''CREATE TABLE IF NOT EXISTS reparo_costura (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, data_envio TEXT, costureira TEXT,
+        cliente TEXT, qtd_enviada INTEGER, peso_kg REAL, motorista TEXT,
+        data_retorno TEXT, qtd_retorno INTEGER, status TEXT
+    )''')
+
+    # 5. Checklist Semanal de Inspeção Veicular
+    executar_sqlite('''CREATE TABLE IF NOT EXISTS checklist_frota (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT, veiculo TEXT, placa TEXT,
+        motorista TEXT, km_saida REAL, km_retorno REAL, km_percorrido REAL,
+        pneus TEXT, oleo TEXT, agua TEXT, limpeza_carga TEXT, observacoes TEXT
+    )''')
+
+init_modulos_extras()
 
 def listar_hospitais():
     df_h = consultar_sqlite("SELECT nome FROM hospitais ORDER BY nome ASC")
@@ -276,11 +346,13 @@ with col_top2:
         st.session_state['logado'] = False
         st.rerun()
 
-aba_hospitalar, aba_5w2h, aba_operacional, aba_manutencao = st.tabs([
+aba_hospitalar, aba_5w2h, aba_operacional, aba_manutencao, aba_insumos, aba_costura_frota = st.tabs([
     "🏥 Lavanderia Hospitalar", 
     "📊 Plano 5W2H", 
     "🧼 Controle Operacional", 
-    "⚙️ Manutenção & PT"
+    "⚙️ Manutenção & PT",
+    "⛽ Insumos & Produtividade",
+    "🧵 Costura & 🚚 Frota"
 ])
 
 # ==============================================================================
