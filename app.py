@@ -1169,6 +1169,357 @@ with aba_manutencao:
                     mime="text/plain",
                     use_container_width=True
                 )
+# ==============================================================================
+# APP 5: CONTROLE DE INSUMOS, ÁGUA, ESTOQUE E PRODUTIVIDADE (SUBSTITUI PLANILHAS)
+# ==============================================================================
+with aba_insumos:
+    st.title("⛽ Controle de Insumos, Água, Estoque & Produtividade")
+    
+    sub_ins = st.radio(
+        "Selecione o Controle Operacional:",
+        [
+            "📊 Produtividade (Semanal / Mensal / Anual)",
+            "🔥 Gás Copagás (7 Cilindros)",
+            "💧 Água (3 Hidrômetros)",
+            "🧪 Estoque Químicos & Consumíveis"
+        ],
+        horizontal=True,
+        key="nav_insumos_mestre"
+    )
+    st.markdown("---")
+
+    # --------------------------------------------------------------------------
+    # 1. PAINEL DE PRODUTIVIDADE CRUZADA (SEMANAL, MENSAL E ANUAL)
+    # --------------------------------------------------------------------------
+    if sub_ins == "📊 Produtividade (Semanal / Mensal / Anual)":
+        st.subheader("📊 Fechamento Automático de Produtividade (Roupa Lavada vs. Insumos)")
+        
+        visao = st.selectbox("Agrupar Indicadores por Período:", ["Semanal", "Mensal", "Anual"], key="visao_prod_ins")
+        
+        df_l = consultar_sqlite("SELECT entrada_lavagem, peso_entrada, peso_saida FROM lotes_hosp")
+        df_g = consultar_sqlite("SELECT data, consumo_kg FROM consumo_gas")
+        df_a = consultar_sqlite("SELECT data, consumo_m3 FROM consumo_agua")
+        
+        if df_l.empty and df_g.empty and df_a.empty:
+            st.info("💡 Registre lotes de lavagem e leituras diárias de gás/água para visualizar o fechamento automático.")
+        else:
+            def formatar_periodo(serie_dt, tipo):
+                dt = pd.to_datetime(serie_dt, errors='coerce')
+                if tipo == "Semanal":
+                    return dt.dt.strftime('%Y - Sem %W')
+                elif tipo == "Mensal":
+                    return dt.dt.strftime('%Y-%m')
+                else:
+                    return dt.dt.strftime('%Y')
+
+            # Agrupa Produção de Roupa (Kg)
+            if not df_l.empty:
+                df_l['Periodo'] = formatar_periodo(df_l['entrada_lavagem'], visao)
+                prod_p = df_l.groupby('Periodo').agg(Kg_Suja=('peso_entrada', 'sum'), Kg_Limpa=('peso_saida', 'sum')).reset_index()
+            else:
+                prod_p = pd.DataFrame(columns=['Periodo', 'Kg_Suja', 'Kg_Limpa'])
+
+            # Agrupa Consumo de Gás (Kg)
+            if not df_g.empty:
+                df_g['Periodo'] = formatar_periodo(df_g['data'], visao)
+                gas_p = df_g.groupby('Periodo')['consumo_kg'].sum().reset_index().rename(columns={'consumo_kg': 'Gas_Kg'})
+            else:
+                gas_p = pd.DataFrame(columns=['Periodo', 'Gas_Kg'])
+
+            # Agrupa Consumo de Água (m³)
+            if not df_a.empty:
+                df_a['Periodo'] = formatar_periodo(df_a['data'], visao)
+                agua_p = df_a.groupby('Periodo')['consumo_m3'].sum().reset_index().rename(columns={'consumo_m3': 'Agua_m3'})
+            else:
+                agua_p = pd.DataFrame(columns=['Periodo', 'Agua_m3'])
+
+            # Cruza todas as bases no mesmo período
+            df_mestre = pd.merge(prod_p, gas_p, on='Periodo', how='outer')
+            df_mestre = pd.merge(df_mestre, agua_p, on='Periodo', how='outer').fillna(0).sort_values('Periodo', ascending=False)
+
+            # Índices de Eficiência (Consumo por Kg de Roupa Lavada)
+            kg_base = df_mestre['Kg_Suja'].replace(0, pd.NA)
+            df_mestre['Gas_por_Kg_Roupa'] = (df_mestre['Gas_Kg'] / kg_base).fillna(0).round(3)
+            df_mestre['Agua_m3_por_Kg'] = (df_mestre['Agua_m3'] / kg_base).fillna(0).round(3)
+
+            df_mestre.columns = [
+                f"Período ({visao})", "Roupa Suja (kg)", "Roupa Limpa (kg)", 
+                "Gás Consumido (kg)", "Água Consumida (m³)", 
+                "Índice Gás (kg/kg roupa)", "Índice Água (m³/kg roupa)"
+            ]
+            st.dataframe(df_mestre, use_container_width=True, hide_index=True)
+
+            # Exportação para Excel
+            buf_p = io.BytesIO()
+            with pd.ExcelWriter(buf_p, engine='xlsxwriter') as wr:
+                df_mestre.to_excel(wr, index=False, sheet_name=f"Produtividade_{visao}")
+            st.download_button(f"📥 Baixar Fechamento {visao} (.xlsx)", buf_p.getvalue(), f"Produtividade_{visao}.xlsx", use_container_width=True)
+
+    # --------------------------------------------------------------------------
+    # 2. CONTROLE DE GÁS COPAGÁS (LEITURA DOS 7 CILINDROS)
+    # --------------------------------------------------------------------------
+    elif sub_ins == "🔥 Gás Copagás (7 Cilindros)":
+        st.subheader("🔥 Leitura Diária dos 7 Cilindros de Gás (Copagás)")
+        
+        with st.form("form_gas_7cil", clear_on_submit=True):
+            c_g1, c_g2 = st.columns(2)
+            dt_gas = c_g1.date_input("Data da Leitura:", datetime.date.today())
+            obs_gas = c_g2.text_input("Observação / Abastecimento:", placeholder="Ex: Leitura normal ou Abastecimento 1500kg")
+            
+            st.markdown("##### Leitura dos Manômetros (0.00 a 1.00):")
+            cols_cil = st.columns(7)
+            leituras = []
+            for idx in range(7):
+                val = cols_cil[idx].number_input(f"Cilindro 0{idx+1}", min_value=0.0, max_value=1.0, value=0.0, step=0.01, format="%.2f", key=f"cil_{idx}")
+                leituras.append(val)
+                
+            c_kg1, c_kg2 = st.columns(2)
+            # Cálculo automático sugerido (baseado no fator 2.5 da sua planilha por cilindro) ou ajuste manual
+            consumo_manual = c_kg1.number_input("Consumo Total do Dia (Kg) - [Deixe 0 para cálculo auto]:", min_value=0.0, value=0.0, step=0.5)
+            abastecimento_kg = c_kg2.number_input("Abastecimento Recebido no Dia (Kg):", min_value=0.0, value=0.0, step=10.0)
+            
+            if st.form_submit_button("💾 Gravar Leitura do Gás", use_container_width=True):
+                calc_auto = sum(x * 2.5 for x in leituras)
+                consumo_final = consumo_manual if consumo_manual > 0 else round(calc_auto, 3)
+                
+                executar_sqlite(
+                    """INSERT INTO consumo_gas (data, turno_obs, c1, c2, c3, c4, c5, c6, c7, consumo_kg, abastecimento_kg)
+                    VALUES (:dt, :obs, :c1, :c2, :c3, :c4, :c5, :c6, :c7, :cons, :abast)""",
+                    {
+                        "dt": dt_gas.strftime('%Y-%m-%d'), "obs": obs_gas,
+                        "c1": leituras[0], "c2": leituras[1], "c3": leituras[2], "c4": leituras[3],
+                        "c5": leituras[4], "c6": leituras[5], "c7": leituras[6],
+                        "cons": consumo_final, "abast": abastecimento_kg
+                    }
+                )
+                st.success(f"✅ Leitura salva! Consumo registrado: **{consumo_final:.2f} kg**.")
+                st.rerun()
+
+        df_gas_hist = consultar_sqlite("SELECT id, data, turno_obs, c1, c2, c3, c4, c5, c6, c7, consumo_kg, abastecimento_kg FROM consumo_gas ORDER BY data DESC, id DESC LIMIT 30")
+        if not df_gas_hist.empty:
+            st.markdown("#### 📋 Últimas Leituras de Gás")
+            st.dataframe(df_gas_hist, use_container_width=True, hide_index=True)
+
+    # --------------------------------------------------------------------------
+    # 3. CONTROLE DE ÁGUA (3 HIDRÔMETROS: MED 01, MED 02, MED 03)
+    # --------------------------------------------------------------------------
+    elif sub_ins == "💧 Água (3 Hidrômetros)":
+        st.subheader("💧 Leitura Diária dos 3 Hidrômetros (m³)")
+        
+        # Busca a última leitura salva para calcular a diferença automaticamente
+        ult_agua = consultar_sqlite("SELECT med01, med02, med03 FROM consumo_agua ORDER BY data DESC, id DESC LIMIT 1")
+        u_m1 = float(ult_agua.iloc[0]['med01']) if not ult_agua.empty else 0.0
+        u_m2 = float(ult_agua.iloc[0]['med02']) if not ult_agua.empty else 0.0
+        u_m3 = float(ult_agua.iloc[0]['med03']) if not ult_agua.empty else 0.0
+
+        with st.form("form_agua_3med", clear_on_submit=True):
+            dt_agua = st.date_input("Data da Leitura:", datetime.date.today())
+            c_a1, c_a2, c_a3 = st.columns(3)
+            m1 = c_a1.number_input(f"MED 01 (Anterior: {u_m1:.0f}):", min_value=0.0, value=u_m1, step=1.0)
+            m2 = c_a2.number_input(f"MED 02 (Anterior: {u_m2:.0f}):", min_value=0.0, value=u_m2, step=1.0)
+            m3 = c_a3.number_input(f"MED 03 (Anterior: {u_m3:.0f}):", min_value=0.0, value=u_m3, step=1.0)
+            
+            if st.form_submit_button("💾 Registrar Leitura dos Relógios", use_container_width=True):
+                diff1 = max(m1 - u_m1, 0.0) if u_m1 > 0 else 0.0
+                diff2 = max(m2 - u_m2, 0.0) if u_m2 > 0 else 0.0
+                diff3 = max(m3 - u_m3, 0.0) if u_m3 > 0 else 0.0
+                consumo_total_dia = diff1 + diff2 + diff3
+                
+                executar_sqlite(
+                    "INSERT INTO consumo_agua (data, med01, med02, med03, consumo_m3) VALUES (:dt, :m1, :m2, :m3, :cons)",
+                    {"dt": dt_agua.strftime('%Y-%m-%d'), "m1": m1, "m2": m2, "m3": m3, "cons": consumo_total_dia}
+                )
+                st.success(f"✅ Leituras registradas! Consumo calculado do dia: **{consumo_total_dia:.1f} m³**.")
+                st.rerun()
+
+        df_agua_hist = consultar_sqlite("SELECT data, med01, med02, med03, consumo_m3 FROM consumo_agua ORDER BY data DESC, id DESC LIMIT 30")
+        if not df_agua_hist.empty:
+            st.markdown("#### 📋 Histórico de Consumo de Água")
+            st.dataframe(df_agua_hist, use_container_width=True, hide_index=True)
+
+    # --------------------------------------------------------------------------
+    # 4. ESTOQUE DE QUÍMICOS (LOJA 104) & CONSUMÍVEIS (SALA MATERIAIS)
+    elif sub_ins == "🧪 Estoque Químicos & Consumíveis":
+        st.subheader("🧪 Controle de Estoque - Loja 104 & Sala de Materiais")
+        
+        df_est = consultar_sqlite("SELECT id, local, fabricante, item, categoria, unidade, estoque_minimo, saldo_atual, ultima_atualizacao FROM estoque_insumos ORDER BY local, item")
+        
+        # Alerta automático de itens abaixo do mínimo
+        if not df_est.empty:
+            criticos = df_est[df_est['saldo_atual'] <= df_est['estoque_minimo']]
+            if not criticos.empty:
+                st.error(f"🚨 **ALERTA DE REPOSIÇÃO:** {len(criticos)} item(ns) atingiram ou estão abaixo do estoque mínimo!")
+                st.dataframe(criticos[['local', 'item', 'saldo_atual', 'estoque_minimo', 'unidade']], use_container_width=True, hide_index=True)
+
+        col_e1, col_e2 = st.columns([1.2, 1])
+        with col_e1:
+            st.markdown("#### 🔄 Movimentar Entrada / Saída")
+            if not df_est.empty:
+                with st.form("form_mov_est", clear_on_submit=True):
+                    item_sel = st.selectbox("Produto / Material:", df_est['item'].tolist())
+                    c_m1, c_m2 = st.columns(2)
+                    tipo_mov = c_m1.radio("Operação:", ["Saída (Consumo)", "Entrada (Compra)"], horizontal=True)
+                    qtd_mov = c_m2.number_input("Quantidade:", min_value=0.1, value=1.0, step=0.5)
+                    dt_mov = st.date_input("Data:", datetime.date.today())
+                    
+                    if st.form_submit_button("✅ Atualizar Saldo", use_container_width=True):
+                        saldo_ant = float(df_est[df_est['item'] == item_sel].iloc[0]['saldo_atual'])
+                        novo_saldo = (saldo_ant + qtd_mov) if "Entrada" in tipo_mov else max(saldo_ant - qtd_mov, 0.0)
+                        
+                        executar_sqlite("UPDATE estoque_insumos SET saldo_atual=:ns, ultima_atualizacao=:dt WHERE item=:it", {"ns": novo_saldo, "dt": dt_mov.strftime('%Y-%m-%d'), "it": item_sel})
+                        executar_sqlite("INSERT INTO mov_estoque (data, item, tipo, quantidade, responsavel) VALUES (:dt, :it, :tp, :q, :resp)", {"dt": dt_mov.strftime('%Y-%m-%d'), "it": item_sel, "tp": tipo_mov, "q": qtd_mov, "resp": st.session_state['usuario_nome']})
+                        st.success(f"Saldo de **{item_sel}** atualizado para **{novo_saldo}**!")
+                        st.rerun()
+
+        with col_e2:
+            st.markdown("#### ➕ Cadastrar Novo Produto/Consumível")
+            with st.form("form_cad_insumo", clear_on_submit=True):
+                loc_n = st.selectbox("Localização:", ["LOJA 104", "Sala Materiais"])
+                fab_n = st.text_input("Fabricante (Ex: INFINITY, HMTEX, URCA):")
+                nome_n = st.text_input("Nome do Produto:")
+                c_u1, c_u2 = st.columns(2)
+                un_n = c_u1.text_input("Unidade (Bombona, Galão, L):", value="Bombona")
+                min_n = c_u2.number_input("Estoque Mínimo:", min_value=0.0, value=3.0, step=1.0)
+                sal_n = st.number_input("Saldo Inicial:", min_value=0.0, value=5.0, step=1.0)
+                
+                if st.form_submit_button("💾 Cadastrar Item", use_container_width=True):
+                    if nome_n.strip():
+                        try:
+                            executar_sqlite("INSERT INTO estoque_insumos (local, fabricante, item, categoria, unidade, estoque_minimo, saldo_atual, ultima_atualizacao) VALUES (:l, :f, :i, 'Geral', :u, :m, :s, :dt)", {"l": loc_n, "f": fab_n, "i": nome_n.strip(), "u": un_n, "m": min_n, "s": sal_n, "dt": datetime.date.today().strftime('%Y-%m-%d')})
+                            st.success("Produto cadastrado!")
+                            st.rerun()
+                        except Exception:
+                            st.error("Este item já existe no estoque.")
+
+        st.markdown("#### 📋 Posição Atual do Almoxarifado")
+        if not df_est.empty:
+            st.dataframe(df_est.drop(columns=['id']), use_container_width=True, hide_index=True)
+
+# ==============================================================================
+# APP 6: CONTROLE DE COSTURA (REPAROS) & CHECKLIST DE FROTA
+# ==============================================================================
+with aba_costura_frota:
+    st.title("🧵 Reparos de Costura & 🚚 Inspeção de Frota")
+    
+    sub_cf = st.radio(
+        "Selecione o Módulo:",
+        ["🧵 Controle de Reparo de Costura", "🚚 Checklist Semanal de Veículos"],
+        horizontal=True,
+        key="nav_costura_frota"
+    )
+    st.markdown("---")
+
+    # --------------------------------------------------------------------------
+    # 1. REPAROS DE COSTURA (ENVIO E RETORNO POR COSTUREIRA E CLIENTE)
+    # --------------------------------------------------------------------------
+    if sub_cf == "🧵 Controle de Reparo de Costura":
+        col_c1, col_c2 = st.columns(2)
+        
+        with col_c1:
+            st.subheader("📤 Registrar Envio para Costureira")
+            with st.form("form_envio_costura", clear_on_submit=True):
+                dt_env = st.date_input("Data de Envio:", datetime.date.today())
+                costureira = st.selectbox("Costureira:", ["Edna", "Janice", "Marcelia", "Solange", "Outra"])
+                cliente_cost = st.selectbox("Cliente / Hospital:", listar_hospitais())
+                c_q1, c_q2 = st.columns(2)
+                qtd_env = c_q1.number_input("Qtd. Peças Enviadas:", min_value=1, value=10, step=1)
+                peso_cost = c_q2.number_input("Peso (kg - Opcional):", min_value=0.0, value=0.0, step=0.5)
+                mot_cost = st.text_input("Motorista do Transporte:", placeholder="Ex: Lucas, Leandro, Marciliano")
+                
+                if st.form_submit_button("💾 Registrar Envio", use_container_width=True):
+                    executar_sqlite(
+                        """INSERT INTO reparo_costura (data_envio, costureira, cliente, qtd_enviada, peso_kg, motorista, qtd_retorno, status)
+                        VALUES (:dt, :cost, :cli, :qtd, :p, :mot, 0, 'Em Reparo')""",
+                        {"dt": dt_env.strftime('%Y-%m-%d'), "cost": costureira, "cli": cliente_cost, "qtd": int(qtd_env), "p": peso_cost, "mot": mot_cost}
+                    )
+                    st.success("✅ Envio para costura registrado!")
+                    st.rerun()
+
+        with col_c2:
+            st.subheader("📥 Dar Baixa no Retorno")
+            df_pendentes_cost = consultar_sqlite("SELECT id, data_envio, costureira, cliente, qtd_enviada, qtd_retorno FROM reparo_costura WHERE status='Em Reparo'")
+            
+            if not df_pendentes_cost.empty:
+                opcoes_c = {f"#{r['id']} | {r['costureira']} - {r['cliente']} (Enviado: {r['qtd_enviada']} | Já voltou: {r['qtd_retorno']})": r for _, r in df_pendentes_cost.iterrows()}
+                sel_c = st.selectbox("Selecione o Lote em Costura:", list(opcoes_c.keys()))
+                dados_c = opcoes_c[sel_c]
+                saldo_rest = int(dados_c['qtd_enviada']) - int(dados_c['qtd_retorno'])
+                
+                dt_ret = st.date_input("Data de Retorno:", datetime.date.today(), key="dt_ret_cost")
+                qtd_ret = st.number_input(f"Quantidade Retornando (Faltam {saldo_rest}):", min_value=1, max_value=max(saldo_rest, 1), value=max(saldo_rest, 1), step=1)
+                
+                if st.button("✅ Confirmar Retorno de Peças", use_container_width=True):
+                    novo_ret = int(dados_c['qtd_retorno']) + int(qtd_ret)
+                    novo_status = "Concluído" if novo_ret >= int(dados_c['qtd_enviada']) else "Em Reparo"
+                    executar_sqlite(
+                        "UPDATE reparo_costura SET data_retorno=:dt, qtd_retorno=:qr, status=:st WHERE id=:id",
+                        {"dt": dt_ret.strftime('%Y-%m-%d'), "qr": novo_ret, "st": novo_status, "id": int(dados_c['id'])}
+                    )
+                    st.success("✅ Retorno atualizado!")
+                    st.rerun()
+            else:
+                st.info("Nenhuma remessa pendente com costureiras no momento.")
+
+        st.markdown("---")
+        st.subheader("📋 Histórico Geral de Costura")
+        df_hist_cost = consultar_sqlite("SELECT id, data_envio, costureira, cliente, qtd_enviada, peso_kg, motorista, data_retorno, qtd_retorno, status FROM reparo_costura ORDER BY id DESC LIMIT 50")
+        if not df_hist_cost.empty:
+            df_hist_cost['Saldo Pendente'] = df_hist_cost['qtd_enviada'] - df_hist_cost['qtd_retorno']
+            st.dataframe(df_hist_cost, use_container_width=True, hide_index=True)
+
+    # --------------------------------------------------------------------------
+    # 2. CHECKLIST SEMANAL DE INSPEÇÃO VEICULAR
+    # --------------------------------------------------------------------------
+    elif sub_cf == "🚚 Checklist Semanal de Veículos":
+        st.subheader("🚚 Inspeção Diária / Semanal da Frota")
+        
+        frota_veiculos = {
+            "DUCATO FIAT (Placa: MVY 3458)": ("DUCATO FIAT", "MVY 3458"),
+            "BONGO (Placa: LLM 8J50)": ("BONGO", "LLM 8J50"),
+            "BOXER (Placa: LOT 3I70)": ("BOXER", "LOT 3I70"),
+            "FURGÃO (Placa: HMP 7541)": ("FURGÃO", "HMP 7541")
+        }
+        
+        with st.form("form_checklist_frota", clear_on_submit=True):
+            c_v1, c_v2, c_v3 = st.columns(3)
+            veic_sel = c_v1.selectbox("Veículo / Modelo:", list(frota_veiculos.keys()))
+            dt_chk = c_v2.date_input("Data da Inspeção:", datetime.date.today())
+            mot_chk = c_v3.text_input("Motorista Responsável:", value=st.session_state['usuario_nome'])
+            
+            c_km1, c_km2 = st.columns(2)
+            km_ini = c_km1.number_input("Km Saída:", min_value=0.0, value=0.0, step=1.0)
+            km_fim = c_km2.number_input("Km Retorno:", min_value=0.0, value=0.0, step=1.0)
+            
+            st.markdown("##### Itens de Verificação:")
+            c_i1, c_i2, c_i3, c_i4 = st.columns(4)
+            pneus = c_i1.selectbox("Pneus e Calibragem:", ["OK", "Completar / Atenção", "Trocar"])
+            oleo = c_i2.selectbox("Nível de Óleo:", ["OK", "Baixo - Completar"])
+            agua = c_i3.selectbox("Água do Reservatório:", ["OK", "Baixo - Completar"])
+            limpeza = c_i4.selectbox("Limpeza Compartimento:", ["Limpo", "Necessita Lavagem"])
+            
+            obs_veic = st.text_area("Observações de Manutenção (Ex: Buzina, Homocinética, Vazamentos):")
+            
+            if st.form_submit_button("💾 Salvar Inspeção do Veículo", use_container_width=True):
+                modelo_v, placa_v = frota_veiculos[veic_sel]
+                km_perc = max(km_fim - km_ini, 0.0) if km_fim >= km_ini else 0.0
+                executar_sqlite(
+                    """INSERT INTO checklist_frota 
+                    (data, veiculo, placa, motorista, km_saida, km_retorno, km_percorrido, pneus, oleo, agua, limpeza_carga, observacoes)
+                    VALUES (:dt, :v, :pl, :mot, :ki, :kf, :kp, :pn, :ol, :ag, :lp, :obs)""",
+                    {
+                        "dt": dt_chk.strftime('%Y-%m-%d'), "v": modelo_v, "pl": placa_v,
+                        "mot": mot_chk.strip(), "ki": km_ini, "kf": km_fim, "kp": km_perc,
+                        "pn": pneus, "ol": oleo, "ag": agua, "lp": limpeza, "obs": obs_veic
+                    }
+                )
+                st.success(f"✅ Checklist de **{modelo_v}** registrado! Km percorrido: **{km_perc:.0f} km**.")
+                st.rerun()
+
+        st.markdown("---")
+        st.subheader("📋 Últimas Inspeções Registradas")
+        df_frota_hist = consultar_sqlite("SELECT data, veiculo, placa, motorista, km_saida, km_retorno, km_percorrido, pneus, oleo, agua, limpeza_carga, observacoes FROM checklist_frota ORDER BY data DESC, id DESC LIMIT 30")
+        if not df_frota_hist.empty:
+            st.dataframe(df_frota_hist, use_container_width=True, hide_index=True)
 
 if __name__ == "__main__":
     pass
