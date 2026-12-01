@@ -84,7 +84,16 @@ ITENS_DOBRAGEM = ["Lençol", "Fronha", "Capote", "Camisola", "Oleado", "Calça",
 # ==============================================================================
 
 # --- CONEXÃO 1: SQLite Local (Módulo Hospitalar Pro) ---
+
 engine_sqlite = create_engine("sqlite:///gestao_lavanderia.db", pool_size=20, max_overflow=30)
+executar_sqlite('CREATE TABLE IF NOT EXISTS hospitais (id INTEGER PRIMARY KEY AUTOINCREMENT, nome TEXT UNIQUE)')
+if consultar_sqlite("SELECT * FROM hospitais").empty:
+    for h_padrao in ["Hospital A", "Hospital B", "Hospital C"]:
+        executar_sqlite("INSERT INTO hospitais (nome) VALUES (:n)", {"n": h_padrao})
+
+def listar_hospitais():
+    df_h = consultar_sqlite("SELECT nome FROM hospitais ORDER BY nome ASC")
+    return df_h['nome'].tolist() if not df_h.empty else ["Hospital Padrão"]
 
 def executar_sqlite(sql, params={}):
     with engine_sqlite.begin() as conn:
