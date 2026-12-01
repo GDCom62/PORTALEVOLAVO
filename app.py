@@ -83,8 +83,8 @@ NIVEIS_SUJIDADE = {
 
 def seletor_data_hora(label, chave):
     def eh_admin():
-    perfil = str(st.session_state.get('usuario_funcao', '')).strip().lower()
-    return perfil in ['administrador', 'diretoria', 'admin']
+        perfil = str(st.session_state.get('usuario_funcao', '')).strip().lower()
+        return perfil in ['administrador', 'diretoria', 'admin']
 
 def obter_operador_e_horario(label_etapa, chave):
     usuario_logado = st.session_state['usuario_nome']
