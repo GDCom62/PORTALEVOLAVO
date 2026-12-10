@@ -155,12 +155,6 @@ exibir_marca_desenvolvedor()
 # Chama a marca globalmente para aparecer em todas as telas do sistema
 exibir_marca_desenvolvedor()
 
-    try:
-        with open(caminho_arquivo, "rb") as img_file:
-            return base64.b64encode(img_file.read()).decode()
-    except Exception:
-        return None
-
 def eh_admin():
     perfil = str(st.session_state.get('usuario_funcao', '')).strip().lower()
     return perfil in ['administrador', 'diretoria', 'admin']
