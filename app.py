@@ -18,47 +18,77 @@ st.set_page_config(page_title="Portal Levo & Lavo - Central de Operações", lay
 
 st.markdown("""
     <style>
-    .stButton>button, .stTextInput>div>div>input, .stSelectbox>div>div>div, .stNumberInput>div>div>input, .stDataEditor { 
-        border-radius: 12px !important; 
+    /* Fundo principal em Branco Gelo suave */
+    .stApp, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {
+        background-color: #F4F6F9 !important;
     }
+
+    /* Barra lateral levemente contrastante */
     [data-testid="stSidebar"] { 
-        background-color: #f8f9fa; 
-        border-right: 1px solid #e0e0e0; 
+        background-color: #EBF0F5 !important; 
+        border-right: 1px solid #d1d9e6; 
     }
+
+    /* Botões em Vermelho Sangue com efeito hover */
+    .stButton>button, [data-testid="stFormSubmitButton"]>button, .stDownloadButton>button { 
+        background-color: #8A0303 !important; 
+        color: #FFFFFF !important; 
+        border: none !important;
+        border-radius: 12px !important; 
+        font-weight: 600 !important;
+        transition: all 0.2s ease-in-out !important;
+    }
+    .stButton>button:hover, [data-testid="stFormSubmitButton"]>button:hover, .stDownloadButton>button:hover { 
+        background-color: #660000 !important; 
+        color: #FFFFFF !important;
+        box-shadow: 0 4px 12px rgba(138, 3, 3, 0.35) !important;
+    }
+
+    /* Arredondamento de inputs e tabelas */
+    .stTextInput>div>div>input, .stSelectbox>div>div>div, .stNumberInput>div>div>input, .stDataEditor { 
+        border-radius: 12px !important; 
+        background-color: #FFFFFF !important;
+    }
+
+    /* Títulos e Tipografia */
     h1, h2, h3 { color: #1E3A8A; font-family: 'Segoe UI', sans-serif; }
+
+    /* Cartões Flutuantes em Branco Puro para destacar sobre o fundo Gelo */
     [data-testid="stForm"], div[data-testid="stExpander"], .stMetric { 
         border-radius: 20px !important; 
         border: 1px solid #e2e8f0 !important; 
-        background-color: #ffffff !important; 
+        background-color: #FFFFFF !important; 
         padding: 30px !important; 
-        box-shadow: 0 15px 35px rgba(30, 58, 138, 0.08) !important; 
+        box-shadow: 0 12px 30px rgba(15, 23, 42, 0.06) !important; 
         margin-bottom: 25px !important;
     }
     div.block-container div[data-testid="stHorizontalBlock"] {
-        background: #ffffff;
+        background: #FFFFFF !important;
         padding: 15px 25px !important;
         border-radius: 20px !important;
-        box-shadow: 0 10px 25px rgba(30, 58, 138, 0.08) !important; 
+        box-shadow: 0 10px 25px rgba(15, 23, 42, 0.06) !important; 
         margin-bottom: 25px !important;
         border: 1px solid #e2e8f0 !important;
     }
     div[data-testid="stVComponent"] > div[data-margin="true"], div[data-testid="stVerticalBlockBorderWrapper"] {
         border-radius: 20px !important;
         border: 1px solid #e2e8f0 !important;
-        background-color: #ffffff !important;
+        background-color: #FFFFFF !important;
         padding: 25px !important;
-        box-shadow: 0 15px 35px rgba(30, 58, 138, 0.08) !important;
+        box-shadow: 0 12px 30px rgba(15, 23, 42, 0.06) !important;
         margin-bottom: 25px !important;
     }
+
+    /* Caixa de Permissão de Trabalho */
     .pt-box { 
-        border: 3px double #FF0000; 
+        border: 3px double #8A0303; 
         padding: 20px; 
         background-color: #FFF5F5; 
         color: #000000; 
         font-family: monospace; 
         border-radius: 5px; 
     }
-    .pt-title { text-align: center; color: #FF0000; margin-bottom: 20px; }
+    .pt-title { text-align: center; color: #8A0303; margin-bottom: 20px; }
     </style>
     """, unsafe_allow_html=True)
 
