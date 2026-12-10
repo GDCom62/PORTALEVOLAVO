@@ -118,6 +118,36 @@ def seletor_data_hora(label, chave):
     return f"{d.strftime('%Y-%m-%d')} {h.strftime('%H:%M:%S')}"
 
 def obter_imagem_base64(caminho_arquivo):
+def exibir_marca_desenvolvedor():
+    logo_dev_b64 = obter_imagem_base64("logo1.png")
+    if logo_dev_b64:
+        st.markdown(
+            f"""
+            <div style="
+                position: fixed; 
+                bottom: 55px; 
+                right: 20px; 
+                z-index: 99999; 
+                text-align: center; 
+                background: rgba(255, 255, 255, 0.90); 
+                padding: 8px 12px; 
+                border-radius: 14px; 
+                border: 1px solid #e2e8f0;
+                box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
+                backdrop-filter: blur(4px);
+            ">
+                <span style="font-size: 9px; color: #64748b; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; display: block; margin-bottom: 3px;">
+                    Desenvolvido por
+                </span>
+                <img src="data:image/png;base64,{logo_dev_b64}" width="80">
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+
+# Chama a marca globalmente para aparecer em todas as telas do sistema
+exibir_marca_desenvolvedor()
+
     try:
         with open(caminho_arquivo, "rb") as img_file:
             return base64.b64encode(img_file.read()).decode()
