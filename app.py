@@ -118,7 +118,7 @@ def seletor_data_hora(label, chave):
     return f"{d.strftime('%Y-%m-%d')} {h.strftime('%H:%M:%S')}"
 
 def obter_imagem_base64(caminho_arquivo):
-def exibir_marca_desenvolvedor():
+    def exibir_marca_desenvolvedor():
     logo_dev_b64 = obter_imagem_base64("logo1.png")
     if logo_dev_b64:
         st.markdown(
