@@ -86,10 +86,10 @@ def seletor_data_hora(label, chave):
         perfil = str(st.session_state.get('usuario_funcao', '')).strip().lower()
         return perfil in ['administrador', 'diretoria', 'admin']
 
-def obter_operador_e_horario(label_etapa, chave):
-    usuario_logado = st.session_state.get('usuario_nome', 'Operador')
+    def obter_operador_e_horario(label_etapa, chave):
+        usuario_logado = st.session_state.get('usuario_nome', 'Operador')
     
-    if eh_admin():
+        if eh_admin():
         st.info("🔓 **Modo Administrador:** Selecione ou digite o operador e ajuste a data/hora do lançamento.")
         
         # Busca os operadores cadastrados no banco
