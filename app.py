@@ -308,7 +308,7 @@ def listar_hospitais():
     return df_h['nome'].tolist() if not df_h.empty else ["Hospital Padrão"]
 
 # Conexão Supabase
-S# --- CONEXÃO 2: Supabase (Nuvem) ---
+# --- CONEXÃO 2: Supabase (Nuvem) ---
 SUPABASE_URL = st.secrets.get("SUPABASE_URL", "https://otlzkpjlzorxdhagqksf.supabase.co")
 SUPABASE_KEY = st.secrets.get("SUPABASE_KEY", "sb_publishable_UtC2lBc6OwE0ZrWFpL7U9g_VuTjjjSw")
 
