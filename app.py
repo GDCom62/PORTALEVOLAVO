@@ -82,17 +82,16 @@ NIVEIS_SUJIDADE = {
 }
 
 def seletor_data_hora(label, chave):
-    def eh_admin():
-        perfil = str(st.session_state.get('usuario_funcao', '')).strip().lower()
-        return perfil in ['administrador', 'diretoria', 'admin']
+def eh_admin():
+    perfil = str(st.session_state.get('usuario_funcao', '')).strip().lower()
+    return perfil in ['administrador', 'diretoria', 'admin']
 
-    def obter_operador_e_horario(label_etapa, chave):
-        usuario_logado = st.session_state.get('usuario_nome', 'Operador')
+def obter_operador_e_horario(label_etapa, chave):
+    usuario_logado = st.session_state.get('usuario_nome', 'Operador')
     
-        if eh_admin():
-            st.info("🔓 **Modo Administrador:** Selecione ou digite o operador e ajuste a data/hora do lançamento.")
+    if eh_admin():
+        st.info("🔓 **Modo Administrador:** Selecione ou digite o operador e ajuste a data/hora do lançamento.")
         
-        # Busca os operadores cadastrados no banco
         df_ops = consultar_sqlite("SELECT nome FROM operadores ORDER BY nome ASC")
         lista_ops = df_ops['nome'].tolist() if not df_ops.empty else []
         if usuario_logado not in lista_ops:
@@ -115,7 +114,6 @@ def seletor_data_hora(label, chave):
         dt_agora = dt_internal.now().strftime("%Y-%m-%d %H:%M:%S")
         st.caption(f"👤 **Operador:** {usuario_logado} | 🕒 **Horário Automático:** {dt_agora}")
         return usuario_logado, dt_agora
-
 
 def obter_imagem_base64(caminho_arquivo):
     try:
