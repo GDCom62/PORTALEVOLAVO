@@ -90,7 +90,7 @@ def seletor_data_hora(label, chave):
         usuario_logado = st.session_state.get('usuario_nome', 'Operador')
     
         if eh_admin():
-        st.info("🔓 **Modo Administrador:** Selecione ou digite o operador e ajuste a data/hora do lançamento.")
+            st.info("🔓 **Modo Administrador:** Selecione ou digite o operador e ajuste a data/hora do lançamento.")
         
         # Busca os operadores cadastrados no banco
         df_ops = consultar_sqlite("SELECT nome FROM operadores ORDER BY nome ASC")
