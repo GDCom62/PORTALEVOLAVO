@@ -456,19 +456,28 @@ with aba_hospitalar:
                     st.session_state.tambor.append({"h": hosp_n, "p": float(peso_in), "s": suj_sel, "n": nivel_auto})
                     st.rerun()
 
-        if st.session_state.tambor:
+                if st.session_state.tambor:
             df_t = pd.DataFrame(st.session_state.tambor)
             df_t.columns = ["Hospital", "Peso (kg)", "Sujidade", "Nível de Lavagem"]
             st.dataframe(df_t, use_container_width=True, hide_index=True)
             
-            # Chama a função que libera o seletor de operador e data/hora apenas para o Admin
-            op_lavador, dt_lav_str = obter_operador_e_horario("Início da Lavagem", "lav_in")
+            st.markdown("#### 🕒 Registro do Início do Processo de Lavagem")
+            
+            # Se for Admin, permite escolher/digitar o lavador; se for operador, usa o próprio login
+            if eh_admin():
+                op_lavador, _ = obter_operador_e_horario("Lavador Responsável", "lav_op_adm")
+            else:
+                op_lavador = st.session_state['usuario_nome']
+                st.caption(f"👤 **Lavador Responsável:** {op_lavador}")
+                
+            # Campo de Data e Hora visível para todos informarem quando a máquina foi ligada
+            dt_lav_str = seletor_data_hora("Início da Lavagem", "lav_in_livre")
             
             c_btn1, c_btn2 = st.columns(2)
             if c_btn1.button("🗑️ Limpar Tambor", use_container_width=True):
                 st.session_state.tambor = []
                 st.rerun()
-            if c_btn2.button("🚀 INICIAR LAVAGEM E CENTRIFUGAÇÃO", type="primary", use_container_width=True):
+            if c_btn2.button("🚀 INICIAR LAVAGEM E CENTRIFUGAÇÃO", use_container_width=True):
                 for item in st.session_state.tambor:
                     executar_sqlite(
                         """INSERT INTO lotes_hosp (hospital, peso_entrada, maquina_lavar, sujidade, nivel_lavagem, status, entrada_lavagem, op_area_suja) 
@@ -476,7 +485,7 @@ with aba_hospitalar:
                         {"h": item['h'], "p": float(item['p']), "m": maq_sel, "s": item['s'], "n": item['n'], "dt": dt_lav_str, "op": op_lavador}
                     )
                 st.session_state.tambor = []
-                st.success(f"✅ Lavagem iniciada por **{op_lavador}** e horário registrado!")
+                st.success(f"✅ Lavagem iniciada às **{dt_lav_str}** por **{op_lavador}**!")
                 st.rerun()
 
        # --- 2. BARREIRA SANITÁRIA & SECAGEM (COM MODO ADMIN) ---
