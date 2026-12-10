@@ -456,7 +456,7 @@ with aba_hospitalar:
                     st.session_state.tambor.append({"h": hosp_n, "p": float(peso_in), "s": suj_sel, "n": nivel_auto})
                     st.rerun()
 
-            if st.session_state.tambor:
+        if st.session_state.tambor:
             df_t = pd.DataFrame(st.session_state.tambor)
             df_t.columns = ["Hospital", "Peso (kg)", "Sujidade", "Nível de Lavagem"]
             st.dataframe(df_t, use_container_width=True, hide_index=True)
