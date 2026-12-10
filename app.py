@@ -82,6 +82,18 @@ NIVEIS_SUJIDADE = {
 }
 
 def seletor_data_hora(label, chave):
+    c1, c2 = st.columns(2)
+    d = c1.date_input(f"Data ({label}):", datetime.date.today(), key=f"d_{chave}")
+    h = c2.time_input(f"Hora ({label}):", dt_internal.now().time(), key=f"h_{chave}")
+    return f"{d.strftime('%Y-%m-%d')} {h.strftime('%H:%M:%S')}"
+
+def obter_imagem_base64(caminho_arquivo):
+    try:
+        with open(caminho_arquivo, "rb") as img_file:
+            return base64.b64encode(img_file.read()).decode()
+    except Exception:
+        return None
+
 def eh_admin():
     perfil = str(st.session_state.get('usuario_funcao', '')).strip().lower()
     return perfil in ['administrador', 'diretoria', 'admin']
@@ -114,7 +126,7 @@ def obter_operador_e_horario(label_etapa, chave):
         dt_agora = dt_internal.now().strftime("%Y-%m-%d %H:%M:%S")
         st.caption(f"👤 **Operador:** {usuario_logado} | 🕒 **Horário Automático:** {dt_agora}")
         return usuario_logado, dt_agora
-
+        
 def obter_imagem_base64(caminho_arquivo):
     try:
         with open(caminho_arquivo, "rb") as img_file:
