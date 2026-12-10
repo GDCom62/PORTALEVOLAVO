@@ -118,6 +118,12 @@ def seletor_data_hora(label, chave):
     return f"{d.strftime('%Y-%m-%d')} {h.strftime('%H:%M:%S')}"
 
 def obter_imagem_base64(caminho_arquivo):
+    try:
+        with open(caminho_arquivo, "rb") as img_file:
+            return base64.b64encode(img_file.read()).decode()
+    except Exception:
+        return None
+
 def exibir_marca_desenvolvedor():
     logo_dev_b64 = obter_imagem_base64("logo1.png")
     if logo_dev_b64:
@@ -145,6 +151,7 @@ def exibir_marca_desenvolvedor():
             unsafe_allow_html=True
         )
 
+exibir_marca_desenvolvedor()
 # Chama a marca globalmente para aparecer em todas as telas do sistema
 exibir_marca_desenvolvedor()
 
