@@ -308,7 +308,7 @@ def consultar_sqlite(sql, params={}):
 def executar_sqlite(sql, params={}):
     sql_limpo = " ".join(sql.strip().split())
     if sql_limpo.upper().startswith("CREATE TABLE"):
-        return  # Tabelas já estão criadas na nuvem
+        return
 
     # 1. INSERT INTO
     m_ins = re.match(r'INSERT INTO\s+(\w+)\s*\((.+?)\)\s*VALUES\s*\((.+?)\)', sql_limpo, re.IGNORECASE)
@@ -326,14 +326,17 @@ def executar_sqlite(sql, params={}):
                     payload[col] = float(v_clean) if "." in v_clean else int(v_clean)
                 except ValueError:
                     payload[col] = v_clean
-        inserir_supabase(tabela, payload)
+        res = requests.post(f"{SUPABASE_URL}/rest/v1/{tabela}", headers=_sb_headers("return=representation"), json=payload)
+        if not (200 <= res.status_code <= 299):
+            st.error(f"Erro ao gravar em '{tabela}': {res.text}")
         return
 
-    # 2. UPDATE
+    # 2. UPDATE (Com suporte seguro a múltiplos campos e exibição de erro real)
     m_upd = re.match(r'UPDATE\s+(\w+)\s+SET\s+(.+?)\s+WHERE\s+(.+)', sql_limpo, re.IGNORECASE)
     if m_upd:
         tabela = m_upd.group(1)
-        sets = [s.strip() for s in m_upd.group(2).split(",")]
+        # Separa apenas nas vírgulas que precedem "coluna ="
+        sets = re.split(r',\s*(?=[a-zA-Z0-9_]+\s*=)', m_upd.group(2))
         payload = {}
         for s in sets:
             col, v = [x.strip() for x in s.split("=", 1)]
@@ -342,10 +345,18 @@ def executar_sqlite(sql, params={}):
             elif v.startswith(":"):
                 payload[col] = params.get(v[1:])
             else:
-                payload[col] = v.strip("'\"")
+                v_clean = v.strip("'\"")
+                try:
+                    payload[col] = float(v_clean) if "." in v_clean else int(v_clean)
+                except ValueError:
+                    payload[col] = v_clean
+                    
         w_col, w_val = [x.strip() for x in m_upd.group(3).split("=", 1)]
         w_val = params.get(w_val[1:]) if w_val.startswith(":") else w_val.strip("'\"")
-        atualizar_supabase(tabela, payload, f"{w_col}=eq.{w_val}")
+        
+        res = requests.patch(f"{SUPABASE_URL}/rest/v1/{tabela}?{w_col}=eq.{w_val}", headers=_sb_headers("return=representation"), json=payload)
+        if not (200 <= res.status_code <= 299):
+            st.error(f"Erro ao atualizar '{tabela}': {res.text}")
         return
 
     # 3. DELETE
@@ -355,9 +366,11 @@ def executar_sqlite(sql, params={}):
         if m_del.group(2):
             w_col, w_val = [x.strip() for x in m_del.group(2).split("=", 1)]
             w_val = params.get(w_val[1:]) if w_val.startswith(":") else w_val.strip("'\"")
-            excluir_supabase(tabela, w_col, w_val)
+            res = requests.delete(f"{SUPABASE_URL}/rest/v1/{tabela}?{w_col}=eq.{w_val}", headers=_sb_headers())
         else:
-            requests.delete(f"{SUPABASE_URL}/rest/v1/{tabela}?id=gt.0", headers=_sb_headers())
+            res = requests.delete(f"{SUPABASE_URL}/rest/v1/{tabela}?id=gt.0", headers=_sb_headers())
+        if not (200 <= res.status_code <= 299):
+            st.error(f"Erro ao excluir em '{tabela}': {res.text}")
         return
 
 # Pré-cadastra os insumos reais no Supabase caso a tabela esteja vazia
