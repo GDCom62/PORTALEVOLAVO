@@ -287,7 +287,14 @@ def consultar_sqlite(sql, params={}):
     elif "ORDER BY data DESC" in sql_limpo.upper():
         filtros.append("order=data.desc,id.desc")
 
-    dados = buscar_supabase(tabela, "&".join(filtros))
+    filtro_str = "&".join(filtros)
+    url_req = f"{SUPABASE_URL}/rest/v1/{tabela}?select=*{('&' + filtro_str) if filtro_str else ''}"
+    try:
+        res_req = requests.get(url_req, headers=_sb_headers())
+        dados = res_req.json() if res_req.status_code == 200 else []
+    except Exception:
+        dados = []
+
     df = pd.DataFrame(dados)
     if df.empty:
         return df
