@@ -196,116 +196,193 @@ def obter_imagem_base64(caminho_arquivo):
         return None
 
 # ==============================================================================
-# 3. CONEXÕES COM OS BANCOS DE DADOS (SQLite, Supabase, PostgreSQL)
+# 3. CONEXÃO DEFINITIVA COM O SUPABASE (ADAPTADOR AUTOMÁTICO DE TABELAS)
 # ==============================================================================
-engine_sqlite = create_engine("sqlite:///gestao_lavanderia.db", pool_size=20, max_overflow=30)
+import re
+
+SUPABASE_URL = st.secrets.get("SUPABASE_URL", "https://supabase.co").strip().rstrip("/")
+SUPABASE_KEY = st.secrets.get("SUPABASE_KEY", "sb_publishable_UtC2lBc6OwE0ZrWFpL7U9g_VuTjjjSw").strip()
+
+def _sb_headers(prefer=""):
+    h = {
+        "apikey": SUPABASE_KEY,
+        "Authorization": f"Bearer {SUPABASE_KEY}",
+        "Content-Type": "application/json"
+    }
+    if prefer:
+        h["Prefer"] = prefer
+    return h
+
+def buscar_supabase(tabela: str, filtro: str = ""):
+    url = f"{SUPABASE_URL}/rest/v1/{tabela}?select=*{('&' + filtro) if filtro else ''}"
+    try:
+        res = requests.get(url, headers=_sb_headers())
+        if res.status_code == 200:
+            return res.json()
+    except Exception:
+        pass
+    return []
+
+def inserir_supabase(tabela: str, payload: dict):
+    try:
+        res = requests.post(f"{SUPABASE_URL}/rest/v1/{tabela}", headers=_sb_headers("return=representation"), json=payload)
+        return 200 <= res.status_code <= 299
+    except Exception:
+        return False
+
+def atualizar_supabase(tabela: str, payload: dict, filtro: str):
+    try:
+        res = requests.patch(f"{SUPABASE_URL}/rest/v1/{tabela}?{filtro}", headers=_sb_headers(), json=payload)
+        return 200 <= res.status_code <= 299
+    except Exception:
+        return False
+
+def excluir_supabase(tabela: str, coluna_id: str, valor_id):
+    try:
+        res = requests.delete(f"{SUPABASE_URL}/rest/v1/{tabela}?{coluna_id}=eq.{valor_id}", headers=_sb_headers())
+        return 200 <= res.status_code <= 299
+    except Exception:
+        return False
+
+# Adaptador para redirecionar comandos SQL antigos diretamente para o Supabase
+def consultar_sqlite(sql, params={}):
+    sql_limpo = " ".join(sql.strip().split())
+    
+    # Trata consulta de MAX(id) usada no simulador
+    if "MAX(id)" in sql_limpo:
+        m = re.search(r'FROM\s+(\w+)', sql_limpo, re.IGNORECASE)
+        if m:
+            dados = buscar_supabase(m.group(1), "order=id.desc&limit=1")
+            if dados:
+                return pd.DataFrame([{"mid": dados[0]["id"]}])
+        return pd.DataFrame([{"mid": 0}])
+
+    m_tab = re.search(r'FROM\s+(\w+)', sql_limpo, re.IGNORECASE)
+    if not m_tab:
+        return pd.DataFrame()
+    tabela = m_tab.group(1)
+
+    filtros = []
+    # Trata condições WHERE simples (ex: status='Lavando' ou id=:id)
+    m_where = re.search(r'WHERE\s+(.+?)(?:\s+ORDER|\s+GROUP|\s+LIMIT|$)', sql_limpo, re.IGNORECASE)
+    if m_where:
+        conds = re.split(r'\s+AND\s+', m_where.group(1), flags=re.IGNORECASE)
+        for c in conds:
+            c = c.strip()
+            if "!=" in c:
+                col, val = [x.strip() for x in c.split("!=", 1)]
+                val = params[val[1:]] if val.startswith(":") else val.strip("'\"")
+                filtros.append(f"{col}=neq.{val}")
+            elif " IN " in c.upper():
+                col, vals_raw = re.split(r'\s+IN\s+', c, flags=re.IGNORECASE)
+                vals = [v.strip().strip("'\"") for v in vals_raw.strip("()").split(",")]
+                filtros.append(f"{col.strip()}=in.({','.join(vals)})")
+            elif "=" in c:
+                col, val = [x.strip() for x in c.split("=", 1)]
+                val = params[val[1:]] if val.startswith(":") else val.strip("'\"")
+                filtros.append(f"{col}=eq.{val}")
+
+    if "ORDER BY id DESC" in sql_limpo.upper():
+        filtros.append("order=id.desc")
+    elif "ORDER BY data DESC" in sql_limpo.upper():
+        filtros.append("order=data.desc,id.desc")
+
+    dados = buscar_supabase(tabela, "&".join(filtros))
+    df = pd.DataFrame(dados)
+    if df.empty:
+        return df
+
+    # Trata GROUP BY categoria (usado na montagem de gaiolas)
+    if "GROUP BY categoria" in sql_limpo and "categoria" in df.columns and "quantidade" in df.columns:
+        return df.groupby("categoria")["quantidade"].sum().reset_index().rename(columns={"quantidade": "total"})
+
+    return df
 
 def executar_sqlite(sql, params={}):
-    with engine_sqlite.begin() as conn:
-        conn.execute(text(sql), params)
+    sql_limpo = " ".join(sql.strip().split())
+    if sql_limpo.upper().startswith("CREATE TABLE"):
+        return  # Tabelas já estão criadas na nuvem
 
-def consultar_sqlite(sql, params={}):
-    with engine_sqlite.connect() as conn:
-        return pd.read_sql_query(text(sql), conn, params=params)
+    # 1. INSERT INTO
+    m_ins = re.match(r'INSERT INTO\s+(\w+)\s*\((.+?)\)\s*VALUES\s*\((.+?)\)', sql_limpo, re.IGNORECASE)
+    if m_ins:
+        tabela = m_ins.group(1)
+        cols = [c.strip() for c in m_ins.group(2).split(",")]
+        vals_raw = [v.strip() for v in m_ins.group(3).split(",")]
+        payload = {}
+        for col, v in zip(cols, vals_raw):
+            if v.startswith(":"):
+                payload[col] = params.get(v[1:])
+            else:
+                v_clean = v.strip("'\"")
+                try:
+                    payload[col] = float(v_clean) if "." in v_clean else int(v_clean)
+                except ValueError:
+                    payload[col] = v_clean
+        inserir_supabase(tabela, payload)
+        return
 
-def init_databases():
-    executar_sqlite('CREATE TABLE IF NOT EXISTS operadores (id INTEGER PRIMARY KEY, nome TEXT UNIQUE, senha TEXT, funcao TEXT)')
-    if consultar_sqlite("SELECT * FROM operadores WHERE nome='admin'").empty:
-        executar_sqlite("INSERT INTO operadores (nome, senha, funcao) VALUES ('admin', '1234', 'Administrador')")
-        
-    executar_sqlite('CREATE TABLE IF NOT EXISTS hospitais (id INTEGER PRIMARY KEY AUTOINCREMENT, nome TEXT UNIQUE)')
-    if consultar_sqlite("SELECT * FROM hospitais").empty:
-        for h_padrao in ["Hospital A", "Hospital B", "Hospital C"]:
-            executar_sqlite("INSERT INTO hospitais (nome) VALUES (:n)", {"n": h_padrao})
+    # 2. UPDATE
+    m_upd = re.match(r'UPDATE\s+(\w+)\s+SET\s+(.+?)\s+WHERE\s+(.+)', sql_limpo, re.IGNORECASE)
+    if m_upd:
+        tabela = m_upd.group(1)
+        sets = [s.strip() for s in m_upd.group(2).split(",")]
+        payload = {}
+        for s in sets:
+            col, v = [x.strip() for x in s.split("=", 1)]
+            if v.upper() == "NULL":
+                payload[col] = None
+            elif v.startswith(":"):
+                payload[col] = params.get(v[1:])
+            else:
+                payload[col] = v.strip("'\"")
+        w_col, w_val = [x.strip() for x in m_upd.group(3).split("=", 1)]
+        w_val = params.get(w_val[1:]) if w_val.startswith(":") else w_val.strip("'\"")
+        atualizar_supabase(tabela, payload, f"{w_col}=eq.{w_val}")
+        return
 
-    executar_sqlite('''CREATE TABLE IF NOT EXISTS lotes_hosp (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, hospital TEXT, peso_entrada REAL, maquina_lavar TEXT, 
-        sujidade TEXT, nivel_lavagem TEXT, status TEXT, entrada_lavagem TEXT, saida_lavagem TEXT, 
-        op_area_suja TEXT, secadora TEXT, entrada_secagem TEXT, saida_secagem TEXT, 
-        op_area_limpa TEXT, entrada_dobra TEXT, saida_dobra TEXT, peso_saida REAL, 
-        gaiola_num TEXT, motorista_nome TEXT, saida_motorista TEXT
-    )''')
+    # 3. DELETE
+    m_del = re.match(r'DELETE FROM\s+(\w+)(?:\s+WHERE\s+(.+))?', sql_limpo, re.IGNORECASE)
+    if m_del:
+        tabela = m_del.group(1)
+        if m_del.group(2):
+            w_col, w_val = [x.strip() for x in m_del.group(2).split("=", 1)]
+            w_val = params.get(w_val[1:]) if w_val.startswith(":") else w_val.strip("'\"")
+            excluir_supabase(tabela, w_col, w_val)
+        else:
+            requests.delete(f"{SUPABASE_URL}/rest/v1/{tabela}?id=gt.0", headers=_sb_headers())
+        return
 
-    executar_sqlite('''CREATE TABLE IF NOT EXISTS contagem_dobra (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, lote_id INTEGER, hospital TEXT, 
-        colaborador TEXT, categoria TEXT, quantidade INTEGER, data_hora TEXT
-    )''')
-
-init_databases()
-# ==============================================================================
-# INICIALIZAÇÃO DAS TABELAS DE INSUMOS, ESTOQUE, COSTURA E FROTA
-# ==============================================================================
-def init_modulos_extras():
-    # 1. Gás (7 Cilindros Copagás)
-    executar_sqlite('''CREATE TABLE IF NOT EXISTS consumo_gas (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT, turno_obs TEXT,
-        c1 REAL, c2 REAL, c3 REAL, c4 REAL, c5 REAL, c6 REAL, c7 REAL,
-        consumo_kg REAL, abastecimento_kg REAL
-    )''')
-    
-    # 2. Água (3 Hidrômetros: MED 01, MED 02, MED 03)
-    executar_sqlite('''CREATE TABLE IF NOT EXISTS consumo_agua (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT,
-        med01 REAL, med02 REAL, med03 REAL,
-        consumo_m3 REAL
-    )''')
-    
-    # 3. Estoque de Químicos (Loja 104) e Consumíveis (Sala Materiais)
-    executar_sqlite('''CREATE TABLE IF NOT EXISTS estoque_insumos (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, local TEXT, fabricante TEXT,
-        item TEXT UNIQUE, categoria TEXT, unidade TEXT,
-        estoque_minimo REAL, saldo_atual REAL, ultima_atualizacao TEXT
-    )''')
-    executar_sqlite('''CREATE TABLE IF NOT EXISTS mov_estoque (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT, item TEXT,
-        tipo TEXT, quantidade REAL, responsavel TEXT
-    )''')
-    
-    # Pré-cadastra os seus produtos reais da planilha se o estoque estiver vazio
-    if consultar_sqlite("SELECT * FROM estoque_insumos").empty:
-        itens_iniciais = [
-            ("LOJA 104", "INFINITY", "ALK SUPLA / HM-501", "Desincrustante alcalino", "Bombona", 3.0, 12.0),
-            ("LOJA 104", "INFINITY", "DTEX PLUS", "Detergente Neutro", "Bombona", 3.0, 5.0),
-            ("LOJA 104", "INFINITY", "SOUR PLUS / LQ-2006", "Neutralizante", "Bombona", 2.0, 2.0),
-            ("LOJA 104", "INFINITY", "OXY", "Alvejante peróxido", "Bombona", 3.0, 2.0),
-            ("LOJA 104", "INFINITY", "OXY APA / HM-905", "Ácido peracético", "Bombona", 3.0, 8.0),
-            ("LOJA 104", "ITACLEAN", "HIPOCLORITO", "Hipoclorito", "Bombona", 1.0, 1.0),
-            ("LOJA 104", "ITACLEAN", "SODA CÁUSTICA", "Soda Cáustica", "Bombona", 1.0, 2.0),
-            ("LOJA 104", "GERAL", "AMACIANTE 5L", "Amaciante", "Galão", 5.0, 12.0),
-            ("Sala Materiais", "URCA", "URCA MAX 4 Kg", "Sabão em pó", "Pacote", 5.0, 4.0),
-            ("Sala Materiais", "SURF", "SURF 7 L", "Lava roupa líquido", "Galão", 10.0, 2.0),
-            ("Sala Materiais", "PLÁSTICOS", "SACO PLÁSTICO 200L VERMELHO", "Saco de lixo", "Cento", 20.0, 103.0),
-            ("Sala Materiais", "PICOFLEX", "BOBINA PICOFLEX 50x70", "Embalagem", "Bobina", 10.0, 41.0),
-            ("Sala Materiais", "PICOFLEX", "BOBINA PICOFLEX 60x90", "Embalagem", "Bobina", 10.0, 1.0),
-            ("Sala Materiais", "PICOFLEX", "BOBINA PICOFLEX 40x60", "Embalagem", "Bobina", 5.0, 29.0)
-        ]
-        dt_hoje = datetime.date.today().strftime('%Y-%m-%d')
-        for loc, fab, it, cat, un, min_e, sal in itens_iniciais:
-            executar_sqlite(
-                """INSERT INTO estoque_insumos (local, fabricante, item, categoria, unidade, estoque_minimo, saldo_atual, ultima_atualizacao)
-                VALUES (:l, :f, :i, :c, :u, :m, :s, :dt)""",
-                {"l": loc, "f": fab, "i": it, "c": cat, "u": un, "m": min_e, "s": sal, "dt": dt_hoje}
-            )
-
-    # 4. Controle de Reparos de Costura
-    executar_sqlite('''CREATE TABLE IF NOT EXISTS reparo_costura (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, data_envio TEXT, costureira TEXT,
-        cliente TEXT, qtd_enviada INTEGER, peso_kg REAL, motorista TEXT,
-        data_retorno TEXT, qtd_retorno INTEGER, status TEXT
-    )''')
-
-    # 5. Checklist Semanal de Inspeção Veicular
-    executar_sqlite('''CREATE TABLE IF NOT EXISTS checklist_frota (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT, veiculo TEXT, placa TEXT,
-        motorista TEXT, km_saida REAL, km_retorno REAL, km_percorrido REAL,
-        pneus TEXT, oleo TEXT, agua TEXT, limpeza_carga TEXT, observacoes TEXT
-    )''')
-
-init_modulos_extras()
+# Pré-cadastra os insumos reais no Supabase caso a tabela esteja vazia
+if consultar_sqlite("SELECT * FROM estoque_insumos").empty:
+    itens_iniciais = [
+        ("LOJA 104", "INFINITY", "ALK SUPLA / HM-501", "Desincrustante alcalino", "Bombona", 3.0, 12.0),
+        ("LOJA 104", "INFINITY", "DTEX PLUS", "Detergente Neutro", "Bombona", 3.0, 5.0),
+        ("LOJA 104", "INFINITY", "SOUR PLUS / LQ-2006", "Neutralizante", "Bombona", 2.0, 2.0),
+        ("LOJA 104", "INFINITY", "OXY", "Alvejante peróxido", "Bombona", 3.0, 2.0),
+        ("LOJA 104", "INFINITY", "OXY APA / HM-905", "Ácido peracético", "Bombona", 3.0, 8.0),
+        ("LOJA 104", "ITACLEAN", "HIPOCLORITO", "Hipoclorito", "Bombona", 1.0, 1.0),
+        ("LOJA 104", "ITACLEAN", "SODA CÁUSTICA", "Soda Cáustica", "Bombona", 1.0, 2.0),
+        ("LOJA 104", "GERAL", "AMACIANTE 5L", "Amaciante", "Galão", 5.0, 12.0),
+        ("Sala Materiais", "URCA", "URCA MAX 4 Kg", "Sabão em pó", "Pacote", 5.0, 4.0),
+        ("Sala Materiais", "SURF", "SURF 7 L", "Lava roupa líquido", "Galão", 10.0, 2.0),
+        ("Sala Materiais", "PLÁSTICOS", "SACO PLÁSTICO 200L VERMELHO", "Saco de lixo", "Cento", 20.0, 103.0),
+        ("Sala Materiais", "PICOFLEX", "BOBINA PICOFLEX 50x70", "Embalagem", "Bobina", 10.0, 41.0),
+        ("Sala Materiais", "PICOFLEX", "BOBINA PICOFLEX 60x90", "Embalagem", "Bobina", 10.0, 1.0),
+        ("Sala Materiais", "PICOFLEX", "BOBINA PICOFLEX 40x60", "Embalagem", "Bobina", 5.0, 29.0)
+    ]
+    dt_hoje = datetime.date.today().strftime('%Y-%m-%d')
+    for loc, fab, it, cat, un, min_e, sal in itens_iniciais:
+        inserir_supabase("estoque_insumos", {
+            "local": loc, "fabricante": fab, "item": it, "categoria": cat,
+            "unidade": un, "estoque_minimo": min_e, "saldo_atual": sal, "ultima_atualizacao": dt_hoje
+        })
 
 def listar_hospitais():
-    df_h = consultar_sqlite("SELECT nome FROM hospitais ORDER BY nome ASC")
-    return df_h['nome'].tolist() if not df_h.empty else ["Hospital Padrão"]
+    df_h = consultar_sqlite("SELECT nome FROM hospitais")
+    if not df_h.empty and "nome" in df_h.columns:
+        return sorted(df_h["nome"].dropna().unique().tolist())
+    return ["Hospital A", "Hospital B", "Hospital C"]
 
 # Conexão Supabase
 # --- CONEXÃO 2: Supabase (Nuvem) ---
