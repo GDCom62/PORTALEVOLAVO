@@ -305,6 +305,8 @@ def consultar_sqlite(sql, params={}):
 
     return df
 
+import time
+
 def executar_sqlite(sql, params={}):
     sql_limpo = " ".join(sql.strip().split())
     if sql_limpo.upper().startswith("CREATE TABLE"):
@@ -329,13 +331,14 @@ def executar_sqlite(sql, params={}):
         res = requests.post(f"{SUPABASE_URL}/rest/v1/{tabela}", headers=_sb_headers("return=representation"), json=payload)
         if not (200 <= res.status_code <= 299):
             st.error(f"Erro ao gravar em '{tabela}': {res.text}")
+        else:
+            time.sleep(0.4)
         return
 
-    # 2. UPDATE (Com suporte seguro a múltiplos campos e exibição de erro real)
+    # 2. UPDATE
     m_upd = re.match(r'UPDATE\s+(\w+)\s+SET\s+(.+?)\s+WHERE\s+(.+)', sql_limpo, re.IGNORECASE)
     if m_upd:
         tabela = m_upd.group(1)
-        # Separa apenas nas vírgulas que precedem "coluna ="
         sets = re.split(r',\s*(?=[a-zA-Z0-9_]+\s*=)', m_upd.group(2))
         payload = {}
         for s in sets:
@@ -354,9 +357,16 @@ def executar_sqlite(sql, params={}):
         w_col, w_val = [x.strip() for x in m_upd.group(3).split("=", 1)]
         w_val = params.get(w_val[1:]) if w_val.startswith(":") else w_val.strip("'\"")
         
-        res = requests.patch(f"{SUPABASE_URL}/rest/v1/{tabela}?{w_col}=eq.{w_val}", headers=_sb_headers("return=representation"), json=payload)
+        # Codifica espaços na URL (ex: "Hospital A" -> "Hospital%20A")
+        w_val_url = requests.utils.quote(str(w_val))
+        res = requests.patch(f"{SUPABASE_URL}/rest/v1/{tabela}?{w_col}=eq.{w_val_url}", headers=_sb_headers("return=representation"), json=payload)
+        
         if not (200 <= res.status_code <= 299):
             st.error(f"Erro ao atualizar '{tabela}': {res.text}")
+        elif res.json() == []:
+            st.warning(f"⚠️ O Supabase recebeu o comando em '{tabela}', mas 0 linhas foram alteradas. Verifique as permissões RLS.")
+        else:
+            time.sleep(0.4)
         return
 
     # 3. DELETE
@@ -366,12 +376,16 @@ def executar_sqlite(sql, params={}):
         if m_del.group(2):
             w_col, w_val = [x.strip() for x in m_del.group(2).split("=", 1)]
             w_val = params.get(w_val[1:]) if w_val.startswith(":") else w_val.strip("'\"")
-            res = requests.delete(f"{SUPABASE_URL}/rest/v1/{tabela}?{w_col}=eq.{w_val}", headers=_sb_headers())
+            w_val_url = requests.utils.quote(str(w_val))
+            res = requests.delete(f"{SUPABASE_URL}/rest/v1/{tabela}?{w_col}=eq.{w_val_url}", headers=_sb_headers())
         else:
             res = requests.delete(f"{SUPABASE_URL}/rest/v1/{tabela}?id=gt.0", headers=_sb_headers())
         if not (200 <= res.status_code <= 299):
             st.error(f"Erro ao excluir em '{tabela}': {res.text}")
+        else:
+            time.sleep(0.4)
         return
+
 
 # Pré-cadastra os insumos reais no Supabase caso a tabela esteja vazia
 if consultar_sqlite("SELECT * FROM estoque_insumos").empty:
