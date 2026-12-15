@@ -1469,8 +1469,8 @@ with aba_insumos:
     df_g = consultar_sqlite("SELECT data, consumo_kg FROM consumo_gas")
     df_a = consultar_sqlite("SELECT data, consumo_m3 FROM consumo_agua")
         
-        if df_l.empty and df_g.empty and df_a.empty:
-            st.info("💡 Registre lotes de lavagem e leituras diárias de gás/água para visualizar o fechamento automático.")
+    if df_l.empty and df_g.empty and df_a.empty:
+        st.info("💡 Registre lotes de lavagem e leituras diárias de gás/água para visualizar o fechamento automático.")
         else:
             def formatar_periodo(serie_dt, tipo):
                 dt = pd.to_datetime(serie_dt, errors='coerce')
