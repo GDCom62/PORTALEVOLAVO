@@ -112,6 +112,57 @@ NIVEIS_SUJIDADE = {
 }
 
 def seletor_data_hora(label, chave):
+    from fpdf import FPDF
+
+def gerar_pdf_gerencial(df, titulo_relatorio, subtitulo=""):
+    pdf = FPDF(orientation="L", unit="mm", format="A4") # Paisagem (Landscape) para caber todas as colunas
+    pdf.add_page()
+    
+    # Cabeçalho Executivo
+    pdf.set_font("Arial", "B", 15)
+    pdf.set_text_color(30, 58, 138) # Azul Institucional
+    pdf.cell(0, 10, titulo_relatorio.encode('latin-1', 'replace').decode('latin-1'), ln=True, align="C")
+    
+    pdf.set_font("Arial", "", 10)
+    pdf.set_text_color(100, 116, 139)
+    info_emissao = f"{subtitulo} | Emitido em: {dt_internal.now().strftime('%d/%m/%Y %H:%M')} por {st.session_state.get('usuario_nome', 'Sistema')}"
+    pdf.cell(0, 6, info_emissao.encode('latin-1', 'replace').decode('latin-1'), ln=True, align="C")
+    pdf.ln(6)
+
+    if df.empty:
+        pdf.set_font("Arial", "I", 11)
+        pdf.cell(0, 10, "Nenhum dado registrado para este periodo.", ln=True, align="C")
+        return bytes(pdf.output())
+
+    # Prepara colunas e largura dinâmica na folha A4 Paisagem (277mm úteis)
+    colunas = [str(c) for c in df.columns]
+    largura_col = 277.0 / max(len(colunas), 1)
+    
+    # Cabeçalho da Tabela (Fundo Vermelho Sangue)
+    pdf.set_fill_color(138, 3, 3)
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("Arial", "B", 8)
+    
+    for col in colunas:
+        texto_col = col[:22].encode('latin-1', 'replace').decode('latin-1')
+        pdf.cell(largura_col, 8, texto_col, border=1, align="C", fill=True)
+    pdf.ln()
+
+    # Linhas de Dados
+    pdf.set_text_color(0, 0, 0)
+    pdf.set_font("Arial", "", 8)
+    
+    for idx, row in df.iterrows():
+        fill = (idx % 2 == 1)
+        pdf.set_fill_color(244, 246, 249) if fill else pdf.set_fill_color(255, 255, 255)
+        for col in colunas:
+            val_str = str(row[col]) if pd.notna(row[col]) else "-"
+            texto_val = val_str[:24].encode('latin-1', 'replace').decode('latin-1')
+            pdf.cell(largura_col, 7, texto_val, border=1, align="C", fill=True)
+        pdf.ln()
+
+    return bytes(pdf.output())
+
     c1, c2 = st.columns(2)
     d = c1.date_input(f"Data ({label}):", datetime.date.today(), key=f"d_{chave}")
     h = c2.time_input(f"Hora ({label}):", dt_internal.now().time(), key=f"h_{chave}")
