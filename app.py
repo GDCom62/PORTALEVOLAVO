@@ -888,7 +888,7 @@ with aba_hospitalar:
                     use_container_width=True
                 )
        
-        st.header("📊 5. Relatórios de Produtividade e Desempenho")
+    st.header("📊 5. Relatórios de Produtividade e Desempenho")
         
         df_lotes = consultar_sqlite("SELECT * FROM lotes_hosp")
         df_dobras = consultar_sqlite("SELECT * FROM contagem_dobra")
