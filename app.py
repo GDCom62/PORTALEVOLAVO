@@ -869,6 +869,25 @@ with aba_hospitalar:
 
     # --- 5. RELATÓRIOS DE PRODUTIVIDADE + FINANCEIRO ---
     elif menu_h == "5. Relatórios e Produtividade":
+            c_exp_h1, c_exp_h2 = st.columns(2)
+            with c_exp_h1:
+                st.download_button(
+                    label="📥 Baixar Relatório Completo em Excel (.xlsx)",
+                    data=buf_rel.getvalue(),
+                    file_name=f"Relatorio_Produtividade_{dt_internal.now().strftime('%Y%m%d')}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    use_container_width=True
+                )
+            with c_exp_h2:
+                pdf_hosp = gerar_pdf_gerencial(res_fin, "BALANCO FINANCEIRO E PESO POR HOSPITAL", f"Hospital: {hosp_filtro}")
+                st.download_button(
+                    label="📄 Baixar Resumo Executivo em PDF (.pdf)",
+                    data=pdf_hosp,
+                    file_name=f"Relatorio_Gerencial_Hospitais_{dt_internal.now().strftime('%Y%m%d')}.pdf",
+                    mime="application/pdf",
+                    use_container_width=True
+                )
+       
         st.header("📊 5. Relatórios de Produtividade e Desempenho")
         
         df_lotes = consultar_sqlite("SELECT * FROM lotes_hosp")
@@ -1436,6 +1455,13 @@ with aba_insumos:
     # 1. PAINEL DE PRODUTIVIDADE CRUZADA (SEMANAL, MENSAL E ANUAL)
     # --------------------------------------------------------------------------
     if sub_ins == "📊 Produtividade (Semanal / Mensal / Anual)":
+            c_exp_i1, c_exp_i2 = st.columns(2)
+            with c_exp_i1:
+                st.download_button(f"📥 Baixar Excel ({visao})", buf_p.getvalue(), f"Produtividade_{visao}.xlsx", use_container_width=True)
+            with c_exp_i2:
+                pdf_ins = gerar_pdf_gerencial(df_mestre, f"PRODUTIVIDADE DE INSUMOS - GAS E AGUA ({visao.upper()})")
+                st.download_button(f"📄 Baixar PDF Gerência ({visao})", pdf_ins, f"Produtividade_Insumos_{visao}.pdf", mime="application/pdf", use_container_width=True)
+        
         st.subheader("📊 Fechamento Automático de Produtividade (Roupa Lavada vs. Insumos)")
         
         visao = st.selectbox("Agrupar Indicadores por Período:", ["Semanal", "Mensal", "Anual"], key="visao_prod_ins")
@@ -1455,6 +1481,16 @@ with aba_insumos:
                     return dt.dt.strftime('%Y-%m')
                 else:
                     return dt.dt.strftime('%Y')
+    # --------------------------------------------------------------------------
+    # 1. COLETA DIÁRIA & % RELAVE (SUBSTITUI PDF 1)
+    # --------------------------------------------------------------------------
+    if sub_cd == "⚖️ Coleta Diária & % Relave":
+        st.subheader("⚖️ Registro de Coleta Diária e Índice de Relave")
+        
+        hospitais_coleta = sorted(list(set(listar_hospitais() + [
+            "PORFHIRIO", "HELAGOS", "HC UNIMED", "ARRAIAL DO CABO", 
+            "FIGUEIRA", "SÃO JOÃO DA BARRA", "SÃO PEDRO", "UPA PEDIATRIA", "NAZARETH"
+        ])))                    
 
             # Agrupa Produção de Roupa (Kg)
             if not df_l.empty:
