@@ -1473,6 +1473,48 @@ with aba_insumos:
                     return dt.dt.strftime('%Y-%m')
                 else:
                     return dt.dt.strftime('%Y')
+
+            if not df_l.empty:
+                df_l['Periodo'] = formatar_periodo(df_l['entrada_lavagem'], visao)
+                prod_p = df_l.groupby('Periodo').agg(Kg_Suja=('peso_entrada', 'sum'), Kg_Limpa=('peso_saida', 'sum')).reset_index()
+            else:
+                prod_p = pd.DataFrame(columns=['Periodo', 'Kg_Suja', 'Kg_Limpa'])
+
+            if not df_g.empty:
+                df_g['Periodo'] = formatar_periodo(df_g['data'], visao)
+                gas_p = df_g.groupby('Periodo')['consumo_kg'].sum().reset_index().rename(columns={'consumo_kg': 'Gas_Kg'})
+            else:
+                gas_p = pd.DataFrame(columns=['Periodo', 'Gas_Kg'])
+
+            if not df_a.empty:
+                df_a['Periodo'] = formatar_periodo(df_a['data'], visao)
+                agua_p = df_a.groupby('Periodo')['consumo_m3'].sum().reset_index().rename(columns={'consumo_m3': 'Agua_m3'})
+            else:
+                agua_p = pd.DataFrame(columns=['Periodo', 'Agua_m3'])
+
+            df_mestre = pd.merge(prod_p, gas_p, on='Periodo', how='outer')
+            df_mestre = pd.merge(df_mestre, agua_p, on='Periodo', how='outer').fillna(0).sort_values('Periodo', ascending=False)
+
+            kg_base = df_mestre['Kg_Suja'].replace(0, pd.NA)
+            df_mestre['Gas_por_Kg_Roupa'] = (df_mestre['Gas_Kg'] / kg_base).fillna(0).round(3)
+            df_mestre['Agua_m3_por_Kg'] = (df_mestre['Agua_m3'] / kg_base).fillna(0).round(3)
+
+            df_mestre.columns = [
+                f"Período ({visao})", "Roupa Suja (kg)", "Roupa Limpa (kg)", 
+                "Gás Consumido (kg)", "Água Consumida (m³)", 
+                "Índice Gás (kg/kg roupa)", "Índice Água (m³/kg roupa)"
+            ]
+            st.dataframe(df_mestre, use_container_width=True, hide_index=True)
+
+            c_exp_i1, c_exp_i2 = st.columns(2)
+            with c_exp_i1:
+                buf_p = io.BytesIO()
+                with pd.ExcelWriter(buf_p, engine='xlsxwriter') as wr:
+                    df_mestre.to_excel(wr, index=False, sheet_name=f"Produtividade_{visao}")
+                st.download_button(f"📥 Baixar Excel ({visao})", buf_p.getvalue(), f"Produtividade_{visao}.xlsx", use_container_width=True)
+            with c_exp_i2:
+                pdf_ins = gerar_pdf_gerencial(df_mestre, f"PRODUTIVIDADE DE INSUMOS - GAS E AGUA ({visao.upper()})")
+                st.download_button(f"📄 Baixar PDF Gerência ({visao})", pdf_ins, f"Produtividade_Insumos_{visao}.pdf", mime="application/pdf", use_container_width=True)
                
     # --------------------------------------------------------------------------
     # 1. COLETA DIÁRIA & % RELAVE (SUBSTITUI PDF 1)
