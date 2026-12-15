@@ -1364,8 +1364,8 @@ with aba_manutencao:
                 executante = st.text_input("Técnico Executante / Mecânico Responsável:")
                 empresa_exec = st.selectbox("Vínculo do Técnico:", ["Própria (Interna)", "Terceirizada / Contratada"])
                 
-        st.markdown("##### 🚨 Análise Preventiva de Riscos:")
-            col_r1, col_r2 = st.columns(2)
+    st.markdown("##### 🚨 Análise Preventiva de Riscos:")
+        col_r1, col_r2 = st.columns(2)
             with col_r1:
                 r_altura = st.checkbox("Trabalho em Altura (NR-35)")
                 r_eletrico = st.checkbox("Risco Elétrico (NR-10)")
