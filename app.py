@@ -1713,6 +1713,341 @@ with aba_costura_frota:
         df_frota_hist = consultar_sqlite("SELECT data, veiculo, placa, motorista, km_saida, km_retorno, km_percorrido, pneus, oleo, agua, limpeza_carga, observacoes FROM checklist_frota ORDER BY data DESC, id DESC LIMIT 30")
         if not df_frota_hist.empty:
             st.dataframe(df_frota_hist, use_container_width=True, hide_index=True)
+# ==============================================================================
+# APP 7: COLETA DE DADOS, RELAVE, SALA 101 & CONFECÇÃO (SEMANAL/MENSAL/ANUAL)
+# ==============================================================================
+with aba_coleta_dados:
+    st.title("📥 Coleta de Dados, Relave, Sala 101 & Tecidos")
+    
+    sub_cd = st.radio(
+        "Selecione a Planilha Digitalizada:",
+        [
+            "⚖️ Coleta Diária & % Relave",
+            "🧺 Estoque Enxoval (Sala 101)",
+            "🧵 Tecidos & Corte (Confecção)",
+            "📊 Suja vs. Limpa (R/C) & Manchados"
+        ],
+        horizontal=True,
+        key="nav_coleta_dados_mestre"
+    )
+    st.markdown("---")
+
+    # Função auxiliar para agrupar qualquer tabela por Diário, Semanal, Mensal ou Anual
+    def agrupar_periodo_cd(df_in, col_data, tipo_visao):
+        dt = pd.to_datetime(df_in[col_data], errors='coerce')
+        if tipo_visao == "Diário":
+            return dt.dt.strftime('%Y-%m-%d')
+        elif tipo_visao == "Semanal":
+            return dt.dt.strftime('%Y - Sem %W')
+        elif tipo_visao == "Mensal":
+            return dt.dt.strftime('%Y-%m')
+        else:
+            return dt.dt.strftime('%Y')
+
+    # --------------------------------------------------------------------------
+    # 1. COLETA DIÁRIA & % RELAVE (SUBSTITUI PDF 1)
+    # --------------------------------------------------------------------------
+    if sub_cd == "⚖️ Coleta Diária & % Relave":
+        st.subheader("⚖️ Registro de Coleta Diária e Índice de Relave")
+        
+        hospitais_coleta = sorted(list(set(listar_hospitais() + [
+            "PORFHIRIO", "HELAGOS", "HC UNIMED", "ARRAIAL DO CABO", 
+            "FIGUEIRA", "SÃO JOÃO DA BARRA", "SÃO PEDRO", "UPA PEDIATRIA", "NAZARETH"
+        ])))
+
+        with st.form("form_coleta_relave", clear_on_submit=True):
+            c_cr1, c_cr2, c_cr3, c_cr4 = st.columns(4)
+            dt_cr = c_cr1.date_input("Data da Coleta:", datetime.date.today())
+            hosp_cr = c_cr2.selectbox("Hospital / Unidade:", hospitais_coleta)
+            kg_col = c_cr3.number_input("Coleta Diária (kg):", min_value=0.0, value=0.0, step=0.1, format="%.2f")
+            kg_rel = c_cr4.number_input("Relave (kg):", min_value=0.0, value=0.0, step=0.1, format="%.2f")
+            
+            if st.form_submit_button("💾 Salvar Registro de Coleta", use_container_width=True):
+                perc_calc = round((kg_rel / kg_col) * 100, 2) if kg_col > 0 else 0.0
+                executar_sqlite(
+                    """INSERT INTO coleta_relave (data, hospital, coleta_kg, relave_kg, perc_relave)
+                    VALUES (:dt, :h, :col, :rel, :perc)""",
+                    {"dt": dt_cr.strftime('%Y-%m-%d'), "h": hosp_cr, "col": kg_col, "rel": kg_rel, "perc": perc_calc}
+                )
+                st.success(f"✅ Salvo! {hosp_cr}: Coleta **{kg_col:.2f} kg** | Relave **{kg_rel:.2f} kg** (**{perc_calc:.2f}%**)")
+                st.rerun()
+
+        df_cr = consultar_sqlite("SELECT id, data, hospital, coleta_kg, relave_kg, perc_relave FROM coleta_relave ORDER BY data DESC, id DESC")
+        
+        if not df_cr.empty:
+            st.markdown("### 📊 Relatório Consolidado de Coleta e Relave")
+            c_f1, c_f2 = st.columns(2)
+            visao_cr = c_f1.selectbox("Agrupar Relatório por:", ["Diário", "Semanal", "Mensal", "Anual"], index=2, key="visao_cr")
+            filtro_h_cr = c_f2.selectbox("Filtrar Hospital:", ["Todos"] + sorted(df_cr['hospital'].unique().tolist()), key="fh_cr")
+            
+            df_filtrado = df_cr.copy()
+            if filtro_h_cr != "Todos":
+                df_filtrado = df_filtrado[df_filtrado['hospital'] == filtro_h_cr]
+                
+            df_filtrado['Periodo'] = agrupar_periodo_cd(df_filtrado, 'data', visao_cr)
+            
+            res_cr = df_filtrado.groupby(['Periodo', 'hospital']).agg(
+                Total_Coleta_kg=('coleta_kg', 'sum'),
+                Total_Relave_kg=('relave_kg', 'sum')
+            ).reset_index()
+            
+            # Recalcula o % real ponderado do período sem erro de divisão por zero
+            res_cr['Perc_Relave_%'] = res_cr.apply(
+                lambda r: round((r['Total_Relave_kg'] / r['Total_Coleta_kg']) * 100, 2) if r['Total_Coleta_kg'] > 0 else 0.0, axis=1
+            )
+            res_cr = res_cr.sort_values(by=['Periodo', 'Total_Coleta_kg'], ascending=[False, False])
+            res_cr.columns = [f"Período ({visao_cr})", "Hospital", "Coleta Total (kg)", "Relave Total (kg)", "% Relave"]
+            
+            st.dataframe(res_cr, use_container_width=True, hide_index=True)
+            
+            buf_cr = io.BytesIO()
+            with pd.ExcelWriter(buf_cr, engine='xlsxwriter') as wr:
+                res_cr.to_excel(wr, index=False, sheet_name=f"Relave_{visao_cr}")
+                df_cr.to_excel(wr, index=False, sheet_name="Lancamentos_Diarios")
+            st.download_button(f"📥 Baixar Relatório {visao_cr} de Coleta/Relave (.xlsx)", buf_cr.getvalue(), f"Coleta_Relave_{visao_cr}.xlsx", use_container_width=True)
+
+    # --------------------------------------------------------------------------
+    # 2. ESTOQUE ENXOVAL - SALA 101 (SUBSTITUI PDF 2)
+    # --------------------------------------------------------------------------
+    elif sub_cd == "🧺 Estoque Enxoval (Sala 101)":
+        st.subheader("🧺 Controle de Enxoval Novo / Reposição - Sala 101")
+        
+        df_s101 = consultar_sqlite("SELECT id, localizacao, descritivo, cor, silkado, medida, minimo, saldo, ultima_mov FROM estoque_sala101 ORDER BY descritivo")
+        
+        if not df_s101.empty:
+            baixos = df_s101[df_s101['saldo'] <= df_s101['minimo']]
+            if not baixos.empty:
+                st.error(f"🚨 **ATENÇÃO SALA 101:** {len(baixos)} item(ns) estão abaixo ou no limite do estoque mínimo!")
+                st.dataframe(baixos[['descritivo', 'cor', 'medida', 'saldo', 'minimo']], use_container_width=True, hide_index=True)
+
+        col_s1, col_s2 = st.columns([1.2, 1])
+        
+        with col_s1:
+            st.markdown("#### 🔄 Registrar Entrada ou Saída de Enxoval")
+            if not df_s101.empty:
+                with st.form("form_mov_s101", clear_on_submit=True):
+                    opcoes_s101 = {f"{r['descritivo']} | {r['cor']} ({r['medida']}) - Saldo: {r['saldo']}": r for _, r in df_s101.iterrows()}
+                    sel_item_101 = st.selectbox("Selecione o Item da Sala 101:", list(opcoes_s101.keys()))
+                    dados_101 = opcoes_s101[sel_item_101]
+                    
+                    c_m1, c_m2, c_m3 = st.columns(3)
+                    tipo_101 = c_m1.radio("Tipo:", ["Saída", "Entrada"], horizontal=True)
+                    qtd_101 = c_m2.number_input("Quantidade:", min_value=1, value=1, step=1)
+                    dt_101 = c_m3.date_input("Data:", datetime.date.today())
+                    
+                    if st.form_submit_button("✅ Atualizar Saldo Sala 101", use_container_width=True):
+                        saldo_atual_101 = int(dados_101['saldo'])
+                        novo_saldo_101 = (saldo_atual_101 + int(qtd_101)) if tipo_101 == "Entrada" else max(saldo_atual_101 - int(qtd_101), 0)
+                        
+                        executar_sqlite(
+                            "UPDATE estoque_sala101 SET saldo=:s, ultima_mov=:dt WHERE id=:id",
+                            {"s": novo_saldo_101, "dt": dt_101.strftime('%Y-%m-%d'), "id": int(dados_101['id'])}
+                        )
+                        executar_sqlite(
+                            "INSERT INTO mov_estoque (data, item, tipo, quantidade, responsavel) VALUES (:dt, :it, :tp, :q, :resp)",
+                            {"dt": dt_101.strftime('%Y-%m-%d'), "it": f"[SALA 101] {dados_101['descritivo']}", "tp": tipo_101, "q": int(qtd_101), "resp": st.session_state['usuario_nome']}
+                        )
+                        st.success(f"✅ Saldo atualizado para **{novo_saldo_101}** peças!")
+                        st.rerun()
+            else:
+                st.info("Cadastre o primeiro item da Sala 101 ao lado.")
+
+        with col_s2:
+            st.markdown("#### ➕ Cadastrar Novo Enxoval na Sala 101")
+            with st.form("form_cad_s101", clear_on_submit=True):
+                desc_n = st.text_input("Descritivo (Ex: Camisola tam. Único, Campo 80x60):")
+                c_c1, c_c2 = st.columns(2)
+                cor_n = c_c1.text_input("Cor:", value="Branco")
+                med_n = c_c2.text_input("Medida:", value="Padrão")
+                silk_n = st.text_input("Silkado / Hospital:", value="Padrão")
+                c_q1, c_q2 = st.columns(2)
+                min_n = c_q1.number_input("Estoque Mínimo:", min_value=0, value=50, step=10)
+                sal_n = c_q2.number_input("Saldo Inicial:", min_value=0, value=100, step=10)
+                
+                if st.form_submit_button("💾 Cadastrar na Sala 101", use_container_width=True):
+                    if desc_n.strip():
+                        executar_sqlite(
+                            """INSERT INTO estoque_sala101 (localizacao, descritivo, cor, silkado, medida, minimo, saldo, ultima_mov)
+                            VALUES ('sala 101', :d, :c, :sk, :m, :min, :sal, :dt)""",
+                            {"d": desc_n.strip(), "c": cor_n, "sk": silk_n, "m": med_n, "min": int(min_n), "sal": int(sal_n), "dt": datetime.date.today().strftime('%Y-%m-%d')}
+                        )
+                        st.success("Item adicionado à Sala 101!")
+                        st.rerun()
+
+        st.markdown("#### 📋 Inventário Atual - Sala 101")
+        if not df_s101.empty:
+            st.dataframe(df_s101.drop(columns=['id']), use_container_width=True, hide_index=True)
+            
+        # Relatório de Movimentações da Sala 101 (Semanal / Mensal / Anual)
+        df_movs = consultar_sqlite("SELECT data, item, tipo, quantidade, responsavel FROM mov_estoque ORDER BY data DESC")
+        if not df_movs.empty:
+            df_movs_101 = df_movs[df_movs['item'].str.contains(r'\[SALA 101\]', na=False)].copy()
+            if not df_movs_101.empty:
+                st.markdown("#### 📊 Relatório de Entradas e Saídas (Sala 101)")
+                visao_101 = st.selectbox("Agrupar Movimentação por:", ["Semanal", "Mensal", "Anual"], key="visao_s101")
+                df_movs_101['Periodo'] = agrupar_periodo_cd(df_movs_101, 'data', visao_101)
+                res_101 = df_movs_101.groupby(['Periodo', 'item', 'tipo'])['quantidade'].sum().unstack(fill_value=0).reset_index()
+                st.dataframe(res_101, use_container_width=True, hide_index=True)
+
+    # --------------------------------------------------------------------------
+    # 3. TECIDOS & PEÇAS CORTADAS / CONFECÇÃO (SUBSTITUI PDFs 3 E 4)
+    # --------------------------------------------------------------------------
+    elif sub_cd == "🧵 Tecidos & Corte (Confecção)":
+        st.subheader("🧵 Controle de Rolos de Tecido e Peças Cortadas")
+        
+        col_t1, col_t2 = st.columns([1.2, 1])
+        
+        with col_t1:
+            st.markdown("#### ✂️ Registrar Entrada de Rolo / Ordem de Corte")
+            with st.form("form_tecidos_corte", clear_on_submit=True):
+                c_tc1, c_tc2 = st.columns(2)
+                dt_tec = c_tc1.date_input("Data de Entrada / Entrega:", datetime.date.today())
+                tipo_tec = c_tc2.selectbox("Tipo de Tecido:", [
+                    "LOGAN CRU",
+                    "LOGAN ALVEJADO",
+                    "PERCALE ALVEJADO",
+                    "Tecido 100% algodão CFM EVOX LIGHT SARJA 3x1 260g/m2",
+                    "Tecido 100% algodão CFM EVOX MAX SARJA 3x1 260g/m2",
+                    "Outro Tecido"
+                ])
+                
+                c_tc3, c_tc4, c_tc5 = st.columns(3)
+                qtd_rolos = c_tc3.number_input("Qtd. Rolos:", min_value=0.5, value=1.0, step=0.5)
+                metragem = c_tc4.number_input("Metragem Total (m):", min_value=0.0, value=0.0, step=1.0)
+                resp_corte = c_tc5.text_input("Responsável Corte:", value="SERGIO")
+                
+                c_tc6, c_tc7 = st.columns(2)
+                peca_fab = c_tc6.text_input("Peça a Fabricar:", placeholder="Ex: Pijamas, Lençol, Campo...")
+                prev_pecas = c_tc7.number_input("Previsão de Peças:", min_value=0, value=0, step=1)
+                
+                if st.form_submit_button("💾 Gravar Ordem de Corte / Tecido", use_container_width=True):
+                    executar_sqlite(
+                        """INSERT INTO controle_tecidos 
+                        (data, tecido, qtd_rolos, metragem, responsavel_corte, peca_fabricar, previsao_pecas, pecas_recebidas, status)
+                        VALUES (:dt, :tec, :rol, :met, :resp, :peca, :prev, 0, 'EM ANDAMENTO')""",
+                        {
+                            "dt": dt_tec.strftime('%Y-%m-%d'), "tec": tipo_tec, "rol": qtd_rolos,
+                            "met": metragem, "resp": resp_corte.strip(), "peca": peca_fab.strip(), "prev": int(prev_pecas)
+                        }
+                    )
+                    st.success("✅ Registro de tecido/corte salvo!")
+                    st.rerun()
+
+        with col_t2:
+            st.markdown("#### 📥 Dar Baixa em Peças Cortadas Recebidas")
+            df_tec_and = consultar_sqlite("SELECT id, data, tecido, peca_fabricar, previsao_pecas, pecas_recebidas FROM controle_tecidos WHERE status='EM ANDAMENTO'")
+            
+            if not df_tec_and.empty:
+                opcoes_tec = {f"#{r['id']} | {r['peca_fabricar'] or r['tecido']} (Prev: {r['previsao_pecas']} | Rec: {r['pecas_recebidas']})": r for _, r in df_tec_and.iterrows()}
+                sel_tec = st.selectbox("Selecione a Ordem em Andamento:", list(opcoes_tec.keys()))
+                dados_tec = opcoes_tec[sel_tec]
+                
+                qtd_rec_tec = st.number_input("Qtd. Peças Recebidas Agora:", min_value=1, value=1, step=1)
+                concluir_tec = st.checkbox("Marcar ordem como CONCLUÍDA", value=False)
+                
+                if st.button("✅ Registrar Recebimento de Peças", use_container_width=True):
+                    novo_rec = int(dados_tec['pecas_recebidas']) + int(qtd_rec_tec)
+                    novo_st = "CONCLUÍDO" if (concluir_tec or (int(dados_tec['previsao_pecas']) > 0 and novo_rec >= int(dados_tec['previsao_pecas']))) else "EM ANDAMENTO"
+                    executar_sqlite(
+                        "UPDATE controle_tecidos SET pecas_recebidas=:rec, status=:st WHERE id=:id",
+                        {"rec": novo_rec, "st": novo_st, "id": int(dados_tec['id'])}
+                    )
+                    st.success("✅ Recebimento de corte atualizado!")
+                    st.rerun()
+            else:
+                st.info("Nenhuma ordem de corte em andamento no momento.")
+
+        st.markdown("---")
+        df_tec_all = consultar_sqlite("SELECT id, data, tecido, qtd_rolos, metragem, responsavel_corte, peca_fabricar, previsao_pecas, pecas_recebidas, status FROM controle_tecidos ORDER BY data DESC, id DESC")
+        if not df_tec_all.empty:
+            df_tec_all['Saldo_Pecas'] = df_tec_all['pecas_recebidas'] - df_tec_all['previsao_pecas']
+            
+            st.markdown("#### 📊 Resumo de Confecção (Semanal / Mensal / Anual)")
+            visao_tec = st.selectbox("Agrupar Produção de Corte por:", ["Semanal", "Mensal", "Anual"], index=1, key="visao_tec")
+            df_tec_all['Periodo'] = agrupar_periodo_cd(df_tec_all, 'data', visao_tec)
+            res_tec = df_tec_all.groupby(['Periodo', 'tecido', 'peca_fabricar']).agg(
+                Rolos_Usados=('qtd_rolos', 'sum'),
+                Previsao_Total=('previsao_pecas', 'sum'),
+                Pecas_Recebidas=('pecas_recebidas', 'sum')
+            ).reset_index()
+            st.dataframe(res_tec, use_container_width=True, hide_index=True)
+            
+            with st.expander("Ver Tabela Detalhada de Todas as Ordens"):
+                st.dataframe(df_tec_all.drop(columns=['id', 'Periodo']), use_container_width=True, hide_index=True)
+
+    # --------------------------------------------------------------------------
+    # 4. BALANÇO SUJA VS. LIMPA (R/C) & PEÇAS MANCHADAS (SUBSTITUI PDFs 5 E 6)
+    # --------------------------------------------------------------------------
+    elif sub_cd == "📊 Suja vs. Limpa (R/C) & Manchados":
+        st.subheader("📊 Balanço Roupa Suja vs. Roupa Limpa (Diferença R/C) & Manchados")
+        
+        tab_rc, tab_manch = st.tabs(["⚖️ Comparativo Suja x Limpa (R/C)", "⚠️ Controle de Enxoval Manchado"])
+        
+        # Aba 1: Cruzamento automático Suja x Limpa
+        with tab_rc:
+            df_lotes_rc = consultar_sqlite("SELECT entrada_lavagem, hospital, peso_entrada, peso_saida FROM lotes_hosp")
+            df_col_rc = consultar_sqlite("SELECT data, hospital, coleta_kg FROM coleta_relave")
+            
+            visao_rc = st.selectbox("Visão do Balanço (R/C):", ["Diário", "Semanal", "Mensal", "Anual"], index=2, key="visao_rc")
+            
+            if not df_lotes_rc.empty:
+                df_lotes_rc['Periodo'] = agrupar_periodo_cd(df_lotes_rc, 'entrada_lavagem', visao_rc)
+                balanco = df_lotes_rc.groupby('Periodo').agg(
+                    Suja_kg=('peso_entrada', 'sum'),
+                    Limpa_kg=('peso_saida', 'sum')
+                ).reset_index()
+                balanco['Diferenca_RC_kg'] = (balanco['Limpa_kg'] - balanco['Suja_kg']).round(2)
+                balanco = balanco.sort_values('Periodo', ascending=False)
+                balanco.columns = [f"Período ({visao_rc})", "Roupa Suja (kg)", "Roupa Limpa (kg)", "Diferença (R/C)"]
+                st.dataframe(balanco, use_container_width=True, hide_index=True)
+                
+                buf_rc = io.BytesIO()
+                with pd.ExcelWriter(buf_rc, engine='xlsxwriter') as wr:
+                    balanco.to_excel(wr, index=False, sheet_name=f"Balanco_RC_{visao_rc}")
+                st.download_button(f"📥 Baixar Balanço {visao_rc} R/C (.xlsx)", buf_rc.getvalue(), f"Balanco_RC_{visao_rc}.xlsx", use_container_width=True)
+            else:
+                st.info("Registre lotes na lavanderia para gerar o comparativo automático entre Roupa Suja e Limpa.")
+
+        # Aba 2: Controle de Peças Manchadas por Hospital
+        with tab_manch:
+            hospitais_m = sorted(list(set(listar_hospitais() + ["PORFHIRIO", "NAZARETH", "HELAGOS", "HC UNIMED"])))
+            categorias_m = ["Capote", "Traçado", "Fronha", "Lençol", "Calça", "Camisa", "Camisola", "Campo", "Toalhas Banho", "Oleado", "Cobertor"]
+            
+            with st.form("form_manchados", clear_on_submit=True):
+                c_m1, c_m2, c_m3, c_m4 = st.columns(4)
+                dt_m = c_m1.date_input("Data:", datetime.date.today())
+                hosp_m = c_m2.selectbox("Hospital:", hospitais_m)
+                cat_m = c_m3.selectbox("Categoria da Peça:", categorias_m)
+                qtd_m = c_m4.number_input("Qtd. Manchada:", min_value=1, value=1, step=1)
+                
+                if st.form_submit_button("💾 Registrar Peça Manchada", use_container_width=True):
+                    executar_sqlite(
+                        "INSERT INTO controle_manchados (data, hospital, categoria, qtd_manchada) VALUES (:dt, :h, :cat, :qtd)",
+                        {"dt": dt_m.strftime('%Y-%m-%d'), "h": hosp_m, "cat": cat_m, "qtd": int(qtd_m)}
+                    )
+                    st.success(f"✅ +{qtd_m} {cat_m}(s) manchado(s) registrados para {hosp_m}!")
+                    st.rerun()
+
+            df_manch = consultar_sqlite("SELECT data, hospital, categoria, qtd_manchada FROM controle_manchados ORDER BY data DESC")
+            if not df_manch.empty:
+                visao_m = st.selectbox("Agrupar Relatório de Manchados por:", ["Diário", "Semanal", "Mensal", "Anual"], index=2, key="visao_manch")
+                df_manch['Periodo'] = agrupar_periodo_cd(df_manch, 'data', visao_m)
+                
+                matriz_m = df_manch.pivot_table(
+                    index=['Periodo', 'hospital'], 
+                    columns='categoria', 
+                    values='qtd_manchada', 
+                    aggfunc='sum', 
+                    fill_value=0
+                )
+                matriz_m['TOTAL MANCHADOS'] = matriz_m.sum(axis=1)
+                st.dataframe(matriz_m, use_container_width=True)
+                
+                buf_m = io.BytesIO()
+                with pd.ExcelWriter(buf_m, engine='xlsxwriter') as wr:
+                    matriz_m.to_excel(wr, sheet_name=f"Manchados_{visao_m}")
+                st.download_button(f"📥 Baixar Relatório {visao_m} de Manchados (.xlsx)", buf_m.getvalue(), f"Manchados_{visao_m}.xlsx", use_container_width=True)
 
 if __name__ == "__main__":
     pass
+
