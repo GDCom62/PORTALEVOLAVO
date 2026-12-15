@@ -529,13 +529,14 @@ with col_top2:
         st.session_state['logado'] = False
         st.rerun()
 
-aba_hospitalar, aba_5w2h, aba_operacional, aba_manutencao, aba_insumos, aba_costura_frota = st.tabs([
+aba_hospitalar, aba_5w2h, aba_operacional, aba_manutencao, aba_insumos, aba_costura_frota, aba_coleta_dados = st.tabs([
     "🏥 Lavanderia Hospitalar", 
     "📊 Plano 5W2H", 
     "🧼 Controle Operacional", 
     "⚙️ Manutenção & PT",
     "⛽ Insumos & Produtividade",
-    "🧵 Costura & 🚚 Frota"
+    "🧵 Costura & 🚚 Frota",
+    "📥 Coleta de Dados & Sala 101"
 ])
 
 # ==============================================================================
