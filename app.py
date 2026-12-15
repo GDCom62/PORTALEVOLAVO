@@ -1461,7 +1461,7 @@ with aba_insumos:
                 pdf_ins = gerar_pdf_gerencial(df_mestre, f"PRODUTIVIDADE DE INSUMOS - GAS E AGUA ({visao.upper()})")
                 st.download_button(f"📄 Baixar PDF Gerência ({visao})", pdf_ins, f"Produtividade_Insumos_{visao}.pdf", mime="application/pdf", use_container_width=True)
         
-        st.subheader("📊 Fechamento Automático de Produtividade (Roupa Lavada vs. Insumos)")
+    st.subheader("📊 Fechamento Automático de Produtividade (Roupa Lavada vs. Insumos)")
         
         visao = st.selectbox("Agrupar Indicadores por Período:", ["Semanal", "Mensal", "Anual"], key="visao_prod_ins")
         
