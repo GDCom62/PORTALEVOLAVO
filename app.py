@@ -1454,16 +1454,9 @@ with aba_insumos:
     # 1. PAINEL DE PRODUTIVIDADE CRUZADA (SEMANAL, MENSAL E ANUAL)
     # --------------------------------------------------------------------------
     if sub_ins == "📊 Produtividade (Semanal / Mensal / Anual)":
-            c_exp_i1, c_exp_i2 = st.columns(2)
-            with c_exp_i1:
-                st.download_button(f"📥 Baixar Excel ({visao})", buf_p.getvalue(), f"Produtividade_{visao}.xlsx", use_container_width=True)
-            with c_exp_i2:
-                pdf_ins = gerar_pdf_gerencial(df_mestre, f"PRODUTIVIDADE DE INSUMOS - GAS E AGUA ({visao.upper()})")
-                st.download_button(f"📄 Baixar PDF Gerência ({visao})", pdf_ins, f"Produtividade_Insumos_{visao}.pdf", mime="application/pdf", use_container_width=True)
+        st.subheader("📊 Fechamento Automático de Produtividade (Roupa Lavada vs. Insumos)")
         
-    st.subheader("📊 Fechamento Automático de Produtividade (Roupa Lavada vs. Insumos)")
-        
-    visao = st.selectbox("Agrupar Indicadores por Período:", ["Semanal", "Mensal", "Anual"], key="visao_prod_ins")
+        visao = st.selectbox("Agrupar Indicadores por Período:", ["Semanal", "Mensal", "Anual"], key="visao_prod_ins")
         
         df_l = consultar_sqlite("SELECT entrada_lavagem, peso_entrada, peso_saida FROM lotes_hosp")
         df_g = consultar_sqlite("SELECT data, consumo_kg FROM consumo_gas")
@@ -1480,6 +1473,7 @@ with aba_insumos:
                     return dt.dt.strftime('%Y-%m')
                 else:
                     return dt.dt.strftime('%Y')
+               
     # --------------------------------------------------------------------------
     # 1. COLETA DIÁRIA & % RELAVE (SUBSTITUI PDF 1)
     # --------------------------------------------------------------------------
