@@ -1471,7 +1471,7 @@ with aba_insumos:
         
     if df_l.empty and df_g.empty and df_a.empty:
         st.info("💡 Registre lotes de lavagem e leituras diárias de gás/água para visualizar o fechamento automático.")
-        else:
+                else:
             def formatar_periodo(serie_dt, tipo):
                 dt = pd.to_datetime(serie_dt, errors='coerce')
                 if tipo == "Semanal":
