@@ -1799,6 +1799,17 @@ with aba_coleta_dados:
     # 1. COLETA DIÁRIA & % RELAVE (SUBSTITUI PDF 1)
     # --------------------------------------------------------------------------
     if sub_cd == "⚖️ Coleta Diária & % Relave":
+            c_exp1, c_exp2 = st.columns(2)
+            with c_exp1:
+                buf_cr = io.BytesIO()
+                with pd.ExcelWriter(buf_cr, engine='xlsxwriter') as wr:
+                    res_cr.to_excel(wr, index=False, sheet_name=f"Relave_{visao_cr}")
+                    df_cr.to_excel(wr, index=False, sheet_name="Lancamentos_Diarios")
+                st.download_button(f"📥 Baixar Excel ({visao_cr})", buf_cr.getvalue(), f"Coleta_Relave_{visao_cr}.xlsx", use_container_width=True)
+            with c_exp2:
+                pdf_cr = gerar_pdf_gerencial(res_cr, f"RELATORIO GERENCIAL DE COLETA E RELAVE ({visao_cr.upper()})", f"Filtro: {filtro_h_cr}")
+                st.download_button(f"📄 Baixar PDF Gerência ({visao_cr})", pdf_cr, f"Relatorio_Coleta_Relave_{visao_cr}.pdf", mime="application/pdf", use_container_width=True)
+
         st.subheader("⚖️ Registro de Coleta Diária e Índice de Relave")
         
         hospitais_coleta = sorted(list(set(listar_hospitais() + [
