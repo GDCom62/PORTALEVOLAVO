@@ -890,8 +890,8 @@ with aba_hospitalar:
        
     st.header("📊 5. Relatórios de Produtividade e Desempenho")
         
-        df_lotes = consultar_sqlite("SELECT * FROM lotes_hosp")
-        df_dobras = consultar_sqlite("SELECT * FROM contagem_dobra")
+    df_lotes = consultar_sqlite("SELECT * FROM lotes_hosp")
+    df_dobras = consultar_sqlite("SELECT * FROM contagem_dobra")
     # Botões de Simulação de Dados (Visível apenas para Administrador)
                 # Substitua "if eh_admin():" na linha 561 por esta linha:
         if str(st.session_state.get('usuario_funcao', '')).strip().lower() in ['administrador', 'diretoria', 'admin']:
