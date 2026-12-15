@@ -1516,7 +1516,7 @@ with aba_insumos:
                 pdf_ins = gerar_pdf_gerencial(df_mestre, f"PRODUTIVIDADE DE INSUMOS - GAS E AGUA ({visao.upper()})")
                 st.download_button(f"📄 Baixar PDF Gerência ({visao})", pdf_ins, f"Produtividade_Insumos_{visao}.pdf", mime="application/pdf", use_container_width=True)
                
-    # --------------------------------------------------------------------------
+        # --------------------------------------------------------------------------
     # 1. COLETA DIÁRIA & % RELAVE (SUBSTITUI PDF 1)
     # --------------------------------------------------------------------------
     if sub_cd == "⚖️ Coleta Diária & % Relave":
@@ -1525,50 +1525,62 @@ with aba_insumos:
         hospitais_coleta = sorted(list(set(listar_hospitais() + [
             "PORFHIRIO", "HELAGOS", "HC UNIMED", "ARRAIAL DO CABO", 
             "FIGUEIRA", "SÃO JOÃO DA BARRA", "SÃO PEDRO", "UPA PEDIATRIA", "NAZARETH"
-        ])))                    
+        ])))
 
-            # Agrupa Produção de Roupa (Kg)
-            if not df_l.empty:
-                df_l['Periodo'] = formatar_periodo(df_l['entrada_lavagem'], visao)
-                prod_p = df_l.groupby('Periodo').agg(Kg_Suja=('peso_entrada', 'sum'), Kg_Limpa=('peso_saida', 'sum')).reset_index()
-            else:
-                prod_p = pd.DataFrame(columns=['Periodo', 'Kg_Suja', 'Kg_Limpa'])
+        with st.form("form_coleta_relave", clear_on_submit=True):
+            c_cr1, c_cr2, c_cr3, c_cr4 = st.columns(4)
+            dt_cr = c_cr1.date_input("Data da Coleta:", datetime.date.today())
+            hosp_cr = c_cr2.selectbox("Hospital / Unidade:", hospitais_coleta)
+            kg_col = c_cr3.number_input("Coleta Diária (kg):", min_value=0.0, value=0.0, step=0.1, format="%.2f")
+            kg_rel = c_cr4.number_input("Relave (kg):", min_value=0.0, value=0.0, step=0.1, format="%.2f")
+            
+            if st.form_submit_button("💾 Salvar Registro de Coleta", use_container_width=True):
+                perc_calc = round((kg_rel / kg_col) * 100, 2) if kg_col > 0 else 0.0
+                executar_sqlite(
+                    """INSERT INTO coleta_relave (data, hospital, coleta_kg, relave_kg, perc_relave)
+                    VALUES (:dt, :h, :col, :rel, :perc)""",
+                    {"dt": dt_cr.strftime('%Y-%m-%d'), "h": hosp_cr, "col": kg_col, "rel": kg_rel, "perc": perc_calc}
+                )
+                st.success(f"✅ Salvo! {hosp_cr}: Coleta **{kg_col:.2f} kg** | Relave **{kg_rel:.2f} kg** (**{perc_calc:.2f}%**)")
+                st.rerun()
 
-            # Agrupa Consumo de Gás (Kg)
-            if not df_g.empty:
-                df_g['Periodo'] = formatar_periodo(df_g['data'], visao)
-                gas_p = df_g.groupby('Periodo')['consumo_kg'].sum().reset_index().rename(columns={'consumo_kg': 'Gas_Kg'})
-            else:
-                gas_p = pd.DataFrame(columns=['Periodo', 'Gas_Kg'])
-
-            # Agrupa Consumo de Água (m³)
-            if not df_a.empty:
-                df_a['Periodo'] = formatar_periodo(df_a['data'], visao)
-                agua_p = df_a.groupby('Periodo')['consumo_m3'].sum().reset_index().rename(columns={'consumo_m3': 'Agua_m3'})
-            else:
-                agua_p = pd.DataFrame(columns=['Periodo', 'Agua_m3'])
-
-            # Cruza todas as bases no mesmo período
-            df_mestre = pd.merge(prod_p, gas_p, on='Periodo', how='outer')
-            df_mestre = pd.merge(df_mestre, agua_p, on='Periodo', how='outer').fillna(0).sort_values('Periodo', ascending=False)
-
-            # Índices de Eficiência (Consumo por Kg de Roupa Lavada)
-            kg_base = df_mestre['Kg_Suja'].replace(0, pd.NA)
-            df_mestre['Gas_por_Kg_Roupa'] = (df_mestre['Gas_Kg'] / kg_base).fillna(0).round(3)
-            df_mestre['Agua_m3_por_Kg'] = (df_mestre['Agua_m3'] / kg_base).fillna(0).round(3)
-
-            df_mestre.columns = [
-                f"Período ({visao})", "Roupa Suja (kg)", "Roupa Limpa (kg)", 
-                "Gás Consumido (kg)", "Água Consumida (m³)", 
-                "Índice Gás (kg/kg roupa)", "Índice Água (m³/kg roupa)"
-            ]
-            st.dataframe(df_mestre, use_container_width=True, hide_index=True)
-
-            # Exportação para Excel
-            buf_p = io.BytesIO()
-            with pd.ExcelWriter(buf_p, engine='xlsxwriter') as wr:
-                df_mestre.to_excel(wr, index=False, sheet_name=f"Produtividade_{visao}")
-            st.download_button(f"📥 Baixar Fechamento {visao} (.xlsx)", buf_p.getvalue(), f"Produtividade_{visao}.xlsx", use_container_width=True)
+        df_cr = consultar_sqlite("SELECT id, data, hospital, coleta_kg, relave_kg, perc_relave FROM coleta_relave ORDER BY data DESC, id DESC")
+        
+        if not df_cr.empty:
+            st.markdown("### 📊 Relatório Consolidado de Coleta e Relave")
+            c_f1, c_f2 = st.columns(2)
+            visao_cr = c_f1.selectbox("Agrupar Relatório por:", ["Diário", "Semanal", "Mensal", "Anual"], index=2, key="visao_cr")
+            filtro_h_cr = c_f2.selectbox("Filtrar Hospital:", ["Todos"] + sorted(df_cr['hospital'].unique().tolist()), key="fh_cr")
+            
+            df_filtrado = df_cr.copy()
+            if filtro_h_cr != "Todos":
+                df_filtrado = df_filtrado[df_filtrado['hospital'] == filtro_h_cr]
+                
+            df_filtrado['Periodo'] = agrupar_periodo_cd(df_filtrado, 'data', visao_cr)
+            
+            res_cr = df_filtrado.groupby(['Periodo', 'hospital']).agg(
+                Total_Coleta_kg=('coleta_kg', 'sum'),
+                Total_Relave_kg=('relave_kg', 'sum')
+            ).reset_index()
+            
+            res_cr['Perc_Relave_%'] = res_cr.apply(
+                lambda r: round((r['Total_Relave_kg'] / r['Total_Coleta_kg']) * 100, 2) if r['Total_Coleta_kg'] > 0 else 0.0, axis=1
+            )
+            res_cr = res_cr.sort_values(by=['Periodo', 'Total_Coleta_kg'], ascending=[False, False])
+            res_cr.columns = [f"Período ({visao_cr})", "Hospital", "Coleta Total (kg)", "Relave Total (kg)", "% Relave"]
+            
+            st.dataframe(res_cr, use_container_width=True, hide_index=True)
+            
+            c_exp1, c_exp2 = st.columns(2)
+            with c_exp1:
+                buf_cr = io.BytesIO()
+                with pd.ExcelWriter(buf_cr, engine='xlsxwriter') as wr:
+                    res_cr.to_excel(wr, index=False, sheet_name=f"Relave_{visao_cr}")
+                    df_cr.to_excel(wr, index=False, sheet_name="Lancamentos_Diarios")
+                st.download_button(f"📥 Baixar Excel ({visao_cr})", buf_cr.getvalue(), f"Coleta_Relave_{visao_cr}.xlsx", use_container_width=True)
+            with c_exp2:
+                pdf_cr = gerar_pdf_gerencial(res_cr, f"RELATORIO GERENCIAL DE COLETA E RELAVE ({visao_cr.upper()})", f"Filtro: {filtro_h_cr}")
+                st.download_button(f"📄 Baixar PDF Gerência ({visao_cr})", pdf_cr, f"Relatorio_Coleta_Relave_{visao_cr}.pdf", mime="application/pdf", use_container_width=True)
 
     # --------------------------------------------------------------------------
     # 2. CONTROLE DE GÁS COPAGÁS (LEITURA DOS 7 CILINDROS)
