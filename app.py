@@ -1463,7 +1463,7 @@ with aba_insumos:
         
     st.subheader("📊 Fechamento Automático de Produtividade (Roupa Lavada vs. Insumos)")
         
-        visao = st.selectbox("Agrupar Indicadores por Período:", ["Semanal", "Mensal", "Anual"], key="visao_prod_ins")
+    visao = st.selectbox("Agrupar Indicadores por Período:", ["Semanal", "Mensal", "Anual"], key="visao_prod_ins")
         
         df_l = consultar_sqlite("SELECT entrada_lavagem, peso_entrada, peso_saida FROM lotes_hosp")
         df_g = consultar_sqlite("SELECT data, consumo_kg FROM consumo_gas")
