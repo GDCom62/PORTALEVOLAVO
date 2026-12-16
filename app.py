@@ -14,6 +14,15 @@ import psycopg2
 # ==============================================================================
 # 1. CONFIGURAÇÃO GLOBAL DA PÁGINA E ESTILOS CSS (BRANCO GELO + VERMELHO SANGUE)
 # ==============================================================================
+with st.expander("🔍 Teste de Leitura Direta no Supabase"):
+    if st.button("🔄 Ler Tabela 'hospitais' Agora"):
+        r_get = requests.get(
+            f"{SUPABASE_URL}/rest/v1/hospitais?select=*",
+            headers={"apikey": SUPABASE_KEY, "Authorization": f"Bearer {SUPABASE_KEY}"}
+        )
+        st.write(f"**Código HTTP:** `{r_get.status_code}`")
+        st.json(r_get.json() if r_get.status_code == 200 else {"erro": r_get.text})
+
 st.set_page_config(page_title="Portal Levo & Lavo - Central de Operações", layout="wide", page_icon="🧼")
 
 st.markdown("""
