@@ -195,10 +195,9 @@ def gerar_pdf_gerencial(df, titulo_relatorio, subtitulo=""):
 # ==============================================================================
 # 3. CONEXÃO DEFINITIVA COM O SUPABASE E POSTGRESQL
 # ==============================================================================
-url_secret = st.secrets.get("SUPABASE_URL", "").strip().rstrip("/")
-SUPABASE_URL = url_secret if "otlzkpjlzorxdhagqksf" in url_secret else "https://supabase.co"
-SUPABASE_KEY = st.secrets.get("SUPABASE_KEY", "sb_publishable_UtC2lBc6OwE0ZrWFpL7U9g_VuTjjjSw").strip()
-with st.expander("🔍 Teste de Leitura Direta no Supabase"):
+projeto_id = "otlzkpjlzorxdhagqksf"
+SUPABASE_URL = f"https://{projeto_id}.supabase.co"
+SUPABASE_KEY = st.secrets.get("SUPABASE_KEY", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im90bHprcGpsem9yeGRoYWdxa3NmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODMxOTUxODYsImV4cCI6MjA5ODc3MTE4Nn0._MCF-RfR80Ua4K_jJA7GfPxbU97FAEqlRSrlEzSN88w"):
     if st.button("🔄 Ler Tabela 'hospitais' Agora"):
         r_get = requests.get(
             f"{SUPABASE_URL}/rest/v1/hospitais?select=*",
