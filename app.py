@@ -197,7 +197,7 @@ def gerar_pdf_gerencial(df, titulo_relatorio, subtitulo=""):
 # ==============================================================================
 projeto_id = "otlzkpjlzorxdhagqksf"
 SUPABASE_URL = f"https://{projeto_id}.supabase.co"
-SUPABASE_KEY = st.secrets.get("SUPABASE_KEY", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im90bHprcGpsem9yeGRoYWdxa3NmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODMxOTUxODYsImV4cCI6MjA5ODc3MTE4Nn0._MCF-RfR80Ua4K_jJA7GfPxbU97FAEqlRSrlEzSN88w"):
+SUPABASE_KEY = st.secrets.get("SUPABASE_KEY", "sb_publishable_UtC2lBc6OwE0ZrWFpL7U9g_VuTjjjSw").strip()
     if st.button("🔄 Ler Tabela 'hospitais' Agora"):
         r_get = requests.get(
             f"{SUPABASE_URL}/rest/v1/hospitais?select=*",
