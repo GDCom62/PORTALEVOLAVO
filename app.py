@@ -213,21 +213,39 @@ def buscar_supabase(tabela: str, filtro: str = ""):
 
 def inserir_supabase(tabela: str, payload: dict):
     try:
-        res = requests.post(f"{SUPABASE_URL}/rest/v1/{tabela}", headers=_sb_headers("return=representation"), json=payload)
+        res = requests.post(
+            f"{SUPABASE_URL}/rest/v1/{tabela}", 
+            headers=_sb_headers("return=representation"), 
+            json=payload
+        )
         if 200 <= res.status_code <= 299:
             time.sleep(0.35)
             return True
-    except Exception: pass
-    return False
+        else:
+            st.error(f"Erro ao gravar na tabela '{tabela}' (Código {res.status_code}): {res.text}")
+            return False
+    except Exception as e:
+        st.error(f"Falha de conexão com o Supabase: {e}")
+        return False
 
 def atualizar_supabase(tabela: str, payload: dict, filtro: str):
     try:
-        res = requests.patch(f"{SUPABASE_URL}/rest/v1/{tabela}?{filtro}", headers=_sb_headers("return=representation"), json=payload)
+        res = requests.patch(
+            f"{SUPABASE_URL}/rest/v1/{tabela}?{filtro}", 
+            headers=_sb_headers("return=representation"), 
+            json=payload
+        )
         if 200 <= res.status_code <= 299:
+            if res.json() == []:
+                st.warning(f"⚠️ O Supabase recebeu o comando em '{tabela}', mas 0 linhas foram alteradas (verifique o RLS).")
             time.sleep(0.35)
             return True
-    except Exception: pass
-    return False
+        else:
+            st.error(f"Erro ao atualizar '{tabela}' (Código {res.status_code}): {res.text}")
+            return False
+    except Exception as e:
+        st.error(f"Falha de conexão ao atualizar: {e}")
+        return False
 
 def excluir_supabase(tabela: str, coluna_id: str, valor_id):
     try:
