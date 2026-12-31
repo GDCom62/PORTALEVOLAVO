@@ -1082,7 +1082,7 @@ with aba_manutencao:
         if todos_agendamentos:
             st.dataframe(pd.DataFrame(todos_agendamentos), use_container_width=True, hide_index=True)
 
-       elif menu_m == "⚠️ Emissão de PT":
+    elif menu_m == "⚠️ Emissão de PT":
         ordens_pend = [p for p in todos_agendamentos if p.get("status") == "Pendente"]
         if ordens_pend:
             opcoes_os = {f"OS #{p['id']} - {p['equipamento']}": p for p in ordens_pend}
