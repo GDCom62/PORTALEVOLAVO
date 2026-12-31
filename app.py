@@ -1054,7 +1054,7 @@ with aba_manutencao:
             else:
                 st.info(f"Nenhum material vinculado a '{eq_escolhido}' ainda.")
 
-       elif menu_m == "📅 Ordens de Serviço (OS)":
+    elif menu_m == "📅 Ordens de Serviço (OS)":
         tab_abrir_os, tab_baixa_os, tab_hist_os = st.tabs([
             "➕ Emitir OS (Preventiva / Corretiva)",
             "✅ Executar e Dar Baixa na OS",
