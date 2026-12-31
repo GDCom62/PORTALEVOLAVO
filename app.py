@@ -914,6 +914,20 @@ def excluir_manut_sb(tabela: str, coluna_id: str, valor_id):
     except Exception as e:
         st.error(f"Falha ao excluir no banco de manutenção: {e}")
     return False
+def atualizar_manut_sb(tabela: str, payload: dict, filtro: str):
+    try:
+        res = requests.patch(
+            f"{MANUT_SB_URL}/rest/v1/{tabela}?{filtro}",
+            headers=_manut_headers("return=representation"),
+            json=payload,
+        )
+        if 200 <= res.status_code <= 299:
+            time.sleep(0.35)
+            return True
+        st.error(f"Erro ao atualizar '{tabela}' ({res.status_code}): {res.text}")
+    except Exception as e:
+        st.error(f"Falha ao atualizar no banco de manutenção: {e}")
+    return False
 
 with aba_manutencao:
     st.title("⚙️ Manutenção Industrial e Permissão de Trabalho (PT)")
@@ -1040,52 +1054,127 @@ with aba_manutencao:
             else:
                 st.info(f"Nenhum material vinculado a '{eq_escolhido}' ainda.")
 
-    elif menu_m == "📅 Ordens de Serviço (OS)":
-        mapa_os = {}
-        for eq in equipamentos:
-            eid, enome, label = rotulo_equipamento(eq)
-            mapa_os[label] = (eid, enome)
-        if not mapa_os:
-            mapa_os["Lavadora Geral"] = ("GERAL", "Lavadora Geral")
+       elif menu_m == "📅 Ordens de Serviço (OS)":
+        tab_abrir_os, tab_baixa_os, tab_hist_os = st.tabs([
+            "➕ Emitir OS (Preventiva / Corretiva)",
+            "✅ Executar e Dar Baixa na OS",
+            "📋 Painel Geral de OS",
+        ])
 
-        eq_label_os = st.selectbox("Equipamento:", list(mapa_os.keys()), key="sel_eq_os_f")
-        eq_id_os, eq_alvo = mapa_os[eq_label_os]
+        with tab_abrir_os:
+            mapa_os = {}
+            for eq in equipamentos:
+                eid, enome, label = rotulo_equipamento(eq)
+                mapa_os[label] = (eid, enome)
+            if not mapa_os:
+                mapa_os["Lavadora Geral"] = ("GERAL", "Lavadora Geral")
 
-        mats_os = [
-            m for m in todos_materiais
-            if str(m.get("equipamento_id", "")).strip() == eq_id_os
-            or str(m.get("equipamento_nome", "")).strip() == eq_alvo
-        ]
-        resumo_mats_os = ", ".join(
-            f"{m.get('material', '')} ({m.get('quantidade', '')} {m.get('unidade', '')})"
-            for m in mats_os
-        )
-        if mats_os:
-            st.caption(f"🧰 Materiais vinculados a este equipamento: {resumo_mats_os}")
+            eq_label_os = st.selectbox("Equipamento:", list(mapa_os.keys()), key="sel_eq_os_f")
+            eq_id_os, eq_alvo = mapa_os[eq_label_os]
 
-        with st.form("form_os_f", clear_on_submit=True):
-            periodo = st.selectbox("Frequência:", ["Semanal", "Mensal", "Anual"])
-            prazo_manut = st.date_input("Data Prevista:", datetime.date.today())
-            escopo = st.text_area("Escopo do Serviço / Materiais:", value=resumo_mats_os)
-            if st.form_submit_button("💾 Abrir OS", use_container_width=True):
-                if inserir_manut_sb(
-                    "planejamento",
-                    {
-                        "equipamento": eq_alvo,
-                        "periodo": periodo,
-                        "data_prevista": prazo_manut.strftime("%d/%m/%Y"),
-                        "pecas": escopo,
-                        "status": "Pendente",
-                    },
-                ):
-                    st.rerun()
-        if todos_agendamentos:
-            st.dataframe(pd.DataFrame(todos_agendamentos), use_container_width=True, hide_index=True)
+            mats_os = [
+                m for m in todos_materiais
+                if str(m.get("equipamento_id", "")).strip() == eq_id_os
+                or str(m.get("equipamento_nome", "")).strip() == eq_alvo
+            ]
+            resumo_mats_os = ", ".join(
+                f"{m.get('material', '')} ({m.get('quantidade', '')} {m.get('unidade', '')})"
+                for m in mats_os
+            )
+            if mats_os:
+                st.caption(f"🧰 Materiais vinculados a este equipamento: {resumo_mats_os}")
+
+            tipo_os = st.radio(
+                "Tipo de Manutenção:",
+                ["Preventiva", "Corretiva"],
+                horizontal=True,
+                key="rad_tipo_os_f",
+            )
+
+            with st.form("form_os_f", clear_on_submit=True):
+                if tipo_os == "Preventiva":
+                    periodo = st.selectbox("Periodicidade da Preventiva:", ["Semanal", "Mensal", "Anual"])
+                else:
+                    periodo = "Corretiva"
+                    st.caption("🔧 Atendimento corretivo (sem periodicidade fixa).")
+                prazo_manut = st.date_input("Data Prevista:", datetime.date.today())
+                escopo = st.text_area("Escopo do Serviço / Materiais da OS:", value=resumo_mats_os)
+                if st.form_submit_button("💾 Emitir OS", use_container_width=True):
+                    if inserir_manut_sb(
+                        "planejamento",
+                        {
+                            "equipamento": eq_alvo,
+                            "tipo_manutencao": tipo_os,
+                            "periodo": periodo,
+                            "data_prevista": prazo_manut.strftime("%d/%m/%Y"),
+                            "pecas": escopo,
+                            "status": "Pendente",
+                        },
+                    ):
+                        st.rerun()
+
+        with tab_baixa_os:
+            ordens_abertas = [p for p in todos_agendamentos if p.get("status") != "Concluída"]
+            if ordens_abertas:
+                opcoes_baixa = {
+                    f"OS #{p['id']} | {p.get('tipo_manutencao') or p.get('periodo', '-')} ({p.get('periodo', '-')}) - {p.get('equipamento', '')}": p
+                    for p in ordens_abertas
+                }
+                sel_baixa = st.selectbox("Selecione a OS executada para dar baixa:", list(opcoes_baixa.keys()), key="sel_baixa_os_f")
+                os_b = opcoes_baixa[sel_baixa]
+                st.caption(f"Materiais / Escopo previstos: {os_b.get('pecas', '-')}")
+
+                with st.form("form_baixa_os_f"):
+                    colab_exec = st.text_input("Colaborador que executou o serviço:", value=st.session_state.get("usuario_nome", "")).strip()
+                    c_ini1, c_ini2 = st.columns(2)
+                    dt_ini = c_ini1.date_input("Dia de Início:", datetime.date.today())
+                    hr_ini = c_ini2.time_input("Hora de Início:", dt_internal.now().time())
+                    c_fim1, c_fim2 = st.columns(2)
+                    dt_fim = c_fim1.date_input("Dia de Término:", datetime.date.today())
+                    hr_fim = c_fim2.time_input("Hora de Término:", dt_internal.now().time())
+                    pecas_usadas = st.text_area("Materiais efetivamente utilizados:", value=str(os_b.get("pecas", "")))
+                    obs_baixa = st.text_area("Relatório / Observações da execução:")
+
+                    if st.form_submit_button("✅ Dar Baixa e Concluir OS", use_container_width=True):
+                        if not colab_exec:
+                            st.error("Informe o nome do colaborador que executou o serviço.")
+                        else:
+                            ini_str = f"{dt_ini.strftime('%d/%m/%Y')} {hr_ini.strftime('%H:%M')}"
+                            fim_str = f"{dt_fim.strftime('%d/%m/%Y')} {hr_fim.strftime('%H:%M')}"
+                            if atualizar_manut_sb(
+                                "planejamento",
+                                {
+                                    "status": "Concluída",
+                                    "executante": colab_exec,
+                                    "data_hora_inicio": ini_str,
+                                    "data_hora_fim": fim_str,
+                                    "pecas": pecas_usadas,
+                                    "obs_baixa": obs_baixa,
+                                },
+                                f"id=eq.{os_b['id']}",
+                            ):
+                                st.success(f"OS #{os_b['id']} baixada ({ini_str} até {fim_str}).")
+                                st.rerun()
+            else:
+                st.info("Nenhuma OS aberta aguardando baixa.")
+
+        with tab_hist_os:
+            if todos_agendamentos:
+                filtro_st = st.selectbox("Filtrar status:", ["Todas", "Pendente", "Concluída"], key="fil_st_os_f")
+                df_os = pd.DataFrame(todos_agendamentos)
+                if filtro_st != "Todas" and "status" in df_os.columns:
+                    df_os = df_os[df_os["status"] == filtro_st]
+                st.dataframe(df_os, use_container_width=True, hide_index=True)
+            else:
+                st.info("Nenhuma OS cadastrada.")
 
     elif menu_m == "⚠️ Emissão de PT":
         ordens_pend = [p for p in todos_agendamentos if p.get("status") == "Pendente"]
         if ordens_pend:
-            opcoes_os = {f"OS #{p['id']} - {p['equipamento']}": p for p in ordens_pend}
+            opcoes_os = {
+                f"OS #{p['id']} ({p.get('periodo', '-')}) - {p['equipamento']}": p
+                for p in ordens_pend
+            }
             os_sel = st.selectbox("Selecione a OS:", list(opcoes_os.keys()))
             os_dados = opcoes_os[os_sel]
             eq_os_nome = str(os_dados.get("equipamento", "")).strip()
@@ -1104,11 +1193,54 @@ with aba_manutencao:
                     key=f"pt_all_{os_dados.get('id')}",
                 )
 
+            lista_nrs = [
+                "NR-06 (EPIs obrigatórios)",
+                "NR-10 (Segurança em Eletricidade)",
+                "NR-11 (Transporte e Movimentação de Cargas)",
+                "NR-12 (Segurança em Máquinas e Equipamentos)",
+                "NR-13 (Caldeiras, Vasos de Pressão e Tubulações)",
+                "NR-17 (Ergonomia)",
+                "NR-18 / NR-34 (Trabalho a Quente - Solda / Corte)",
+                "NR-20 (Inflamáveis e Combustíveis / Gás GLP)",
+                "NR-23 (Proteção Contra Incêndios)",
+                "NR-25 (Resíduos Industriais)",
+                "NR-26 (Sinalização de Segurança)",
+                "NR-33 (Espaço Confinado)",
+                "NR-35 (Trabalho em Altura)",
+            ]
+
+            lista_controles_amb = [
+                "Cilindro / extintor de emergência de incêndio no local",
+                "Bloqueio elétrico e etiquetagem (LOTO)",
+                "Sinalização e isolamento da área de trabalho",
+                "Bloqueio / fechamento de válvulas de vapor, gás ou água",
+                "Ventilação / exaustão do ambiente",
+                "Contenção de vazamentos / bandeja coletora de óleo ou químico",
+                "Descarte segregado de resíduos, estopas e peças trocadas",
+                "Remoção de materiais inflamáveis próximos ao serviço",
+            ]
+
             with st.form("form_pt_f"):
-                executante = st.text_input("Técnico Executante:")
-                c_r1, c_r2 = st.columns(2)
-                r_alt = c_r1.checkbox("Trabalho em Altura (NR-35)")
-                r_ele = c_r2.checkbox("Risco Elétrico (NR-10)")
+                executante = st.text_input("Técnico / Colaborador Executante:")
+                c_dt1, c_dt2 = st.columns(2)
+                dt_prev_ini = c_dt1.date_input("Dia previsto de início:", datetime.date.today())
+                hr_prev_fim = c_dt2.time_input("Hora prevista de término:", dt_internal.now().time())
+
+                st.markdown("**🦺 Normas Regulamentadoras (NRs) pertinentes ao serviço:**")
+                nrs_marcadas = []
+                cols_nr = st.columns(2)
+                for idx_nr, nr_item in enumerate(lista_nrs):
+                    if cols_nr[idx_nr % 2].checkbox(nr_item, key=f"pt_nr_{os_dados.get('id')}_{idx_nr}"):
+                        nrs_marcadas.append(nr_item)
+                nr_extra = st.text_input("Outra NR pertinente (opcional):").strip()
+
+                st.markdown("**🌱 Marcações ambientais e condições de segurança no local:**")
+                amb_marcados = []
+                cols_amb = st.columns(2)
+                for idx_amb, amb_item in enumerate(lista_controles_amb):
+                    if cols_amb[idx_amb % 2].checkbox(amb_item, key=f"pt_amb_{os_dados.get('id')}_{idx_amb}"):
+                        amb_marcados.append(amb_item)
+                amb_extra = st.text_input("Outra condição ambiental / de segurança (opcional):").strip()
 
                 st.markdown("**🧰 Marque os materiais necessários para esta manutenção:**")
                 mats_marcados = []
@@ -1129,28 +1261,33 @@ with aba_manutencao:
 
                 if st.form_submit_button("Emitir PT", use_container_width=True):
                     if executante:
-                        riscos = []
-                        if r_alt:
-                            riscos.append("Trabalho em Altura (NR-35)")
-                        if r_ele:
-                            riscos.append("Risco Elétrico (NR-10)")
-                        riscos_txt = ", ".join(riscos) if riscos else "Nenhum risco especial marcado"
-
+                        if nr_extra:
+                            nrs_marcadas.append(nr_extra)
+                        if amb_extra:
+                            amb_marcados.append(amb_extra)
                         if mat_extra:
                             mats_marcados.append(mat_extra)
+
+                        nrs_txt = ", ".join(nrs_marcadas) if nrs_marcadas else "Nenhuma NR específica marcada"
+                        amb_txt = ", ".join(amb_marcados) if amb_marcados else "Nenhuma marcação ambiental adicional"
+                        tipo_info = f"{os_dados.get('tipo_manutencao') or 'Manutenção'} ({os_dados.get('periodo', '-')})"
+                        prev_exec_txt = f"Início: {dt_prev_ini.strftime('%d/%m/%Y')} | Término previsto: {hr_prev_fim.strftime('%H:%M')}"
+
                         if mats_marcados:
                             mats_html = "<ul>" + "".join(f"<li>[X] {item}</li>" for item in mats_marcados) + "</ul>"
                             mats_lista_pdf = [f"[X] {item}" for item in mats_marcados]
                         else:
                             pecas_fallback = str(os_dados.get("pecas", "-"))
-                            mats_html = pecas_fallback
+                            mats_html = f"<p>{pecas_fallback}</p>"
                             mats_lista_pdf = [pecas_fallback]
 
                         st.session_state["pt_gerada_html"] = (
                             f"<div class='pt-box'>"
                             f"<h2 class='pt-title'>PERMISSÃO DE TRABALHO - OS #{os_dados.get('id')}</h2>"
-                            f"<p><b>Equipamento:</b> {eq_os_nome} | <b>Técnico:</b> {executante}</p>"
-                            f"<p><b>Riscos:</b> {riscos_txt}</p>"
+                            f"<p><b>Tipo:</b> {tipo_info} | <b>Equipamento:</b> {eq_os_nome}</p>"
+                            f"<p><b>Técnico:</b> {executante} | <b>{prev_exec_txt}</b></p>"
+                            f"<p><b>NRs aplicáveis:</b> {nrs_txt}</p>"
+                            f"<p><b>Condições ambientais / segurança:</b> {amb_txt}</p>"
                             f"<p><b>Materiais selecionados:</b></p>{mats_html}"
                             f"</div>"
                         )
@@ -1167,21 +1304,38 @@ with aba_manutencao:
                         pdf_pt.set_font("Arial", "", 10)
                         linhas_cab = [
                             f"Emitido em: {dt_internal.now().strftime('%d/%m/%Y %H:%M')} | Emitente: {st.session_state.get('usuario_nome', '-')}",
-                            f"Equipamento: {eq_os_nome}",
+                            f"Tipo: {tipo_info} | Equipamento: {eq_os_nome}",
                             f"Tecnico Executante: {executante}",
-                            f"Riscos: {riscos_txt}",
+                            prev_exec_txt,
                         ]
                         for ln_txt in linhas_cab:
-                            pdf_pt.multi_cell(0, 7, ln_txt.encode("latin-1", "replace").decode("latin-1"))
+                            pdf_pt.multi_cell(0, 6, ln_txt.encode("latin-1", "replace").decode("latin-1"))
 
-                        pdf_pt.ln(4)
-                        pdf_pt.set_font("Arial", "B", 11)
-                        pdf_pt.cell(0, 8, "Materiais selecionados:", ln=True)
-                        pdf_pt.set_font("Arial", "", 10)
+                        pdf_pt.ln(3)
+                        pdf_pt.set_font("Arial", "B", 10)
+                        pdf_pt.cell(0, 6, "NRs pertinentes ao servico:", ln=True)
+                        pdf_pt.set_font("Arial", "", 9)
+                        for nr_sel in (nrs_marcadas or ["Nenhuma NR especifica marcada"]):
+                            pdf_pt.multi_cell(0, 5, f"[X] {nr_sel}".encode("latin-1", "replace").decode("latin-1"))
+
+                        pdf_pt.ln(3)
+                        pdf_pt.set_font("Arial", "B", 10)
+                        pdf_pt.cell(0, 6, "Marcacoes ambientais e seguranca no local:", ln=True)
+                        pdf_pt.set_font("Arial", "", 9)
+                        for amb_sel in (amb_marcados or ["Nenhuma marcacao adicional"]):
+                            pdf_pt.multi_cell(0, 5, f"[X] {amb_sel}".encode("latin-1", "replace").decode("latin-1"))
+
+                        pdf_pt.ln(3)
+                        pdf_pt.set_font("Arial", "B", 10)
+                        pdf_pt.cell(0, 6, "Materiais selecionados:", ln=True)
+                        pdf_pt.set_font("Arial", "", 9)
                         for m_txt in mats_lista_pdf:
-                            pdf_pt.multi_cell(0, 6, m_txt.encode("latin-1", "replace").decode("latin-1"))
+                            pdf_pt.multi_cell(0, 5, m_txt.encode("latin-1", "replace").decode("latin-1"))
 
-                        pdf_pt.ln(14)
+                        pdf_pt.ln(8)
+                        pdf_pt.set_font("Arial", "", 9)
+                        pdf_pt.cell(0, 6, "Execucao real - Inicio: ___/___/_____ ___:___   Termino: ___/___/_____ ___:___", ln=True)
+                        pdf_pt.ln(10)
                         pdf_pt.cell(90, 6, "_________________________________", align="C")
                         pdf_pt.cell(90, 6, "_________________________________", ln=True, align="C")
                         pdf_pt.cell(90, 6, "Assinatura Emitente / Supervisor", align="C")
