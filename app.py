@@ -859,42 +859,182 @@ with aba_operacional:
         st.success("Conectado ao banco PostgreSQL.")
 
 # ==============================================================================
-# APP 4: MANUTENÇÃO & PT (SUPABASE)
+# APP 4: MANUTENÇÃO & PT (COM BANCO DE EQUIPAMENTOS E MATERIAIS POR MÁQUINA)
 # ==============================================================================
 with aba_manutencao:
     st.title("⚙️ Manutenção Industrial e Permissão de Trabalho (PT)")
-    menu_m = st.selectbox("Ação:", ["🔍 Parque de Máquinas", "📅 Ordens de Serviço (OS)", "⚠️ Emissão de PT"], key="nav_manut_f")
-    equipamentos = buscar_supabase("maquinas")
+    menu_m = st.selectbox(
+        "Ação:",
+        [
+            "🔍 Parque de Máquinas",
+            "🧰 Lista de Materiais por Equipamento",
+            "📅 Ordens de Serviço (OS)",
+            "⚠️ Emissão de PT",
+        ],
+        key="nav_manut_f",
+    )
+
+    nome_tabela_eq = st.session_state.get("tabela_equip_supabase", "maquinas")
+    equipamentos = buscar_supabase(nome_tabela_eq)
+    if not equipamentos and nome_tabela_eq == "maquinas":
+        for tentativa in ["equipamentos", "Equipamentos", "Maquinas"]:
+            achou = buscar_supabase(tentativa)
+            if achou:
+                equipamentos = achou
+                nome_tabela_eq = tentativa
+                st.session_state["tabela_equip_supabase"] = tentativa
+                break
+
     todos_agendamentos = buscar_supabase("planejamento")
+    todos_materiais = buscar_supabase("materiais_equipamento", "order=id.desc")
+
+    def rotulo_equipamento(eq):
+        eq_id = str(eq.get("id", eq.get("tag", eq.get("codigo", "")))).strip()
+        eq_nome = str(eq.get("nome", eq.get("equipamento", eq.get("descricao", eq_id)))).strip()
+        return eq_id, eq_nome, f"{eq_id} - {eq_nome}" if eq_id else eq_nome
 
     if menu_m == "🔍 Parque de Máquinas":
+        with st.expander("⚙️ Origem da Tabela no Supabase"):
+            tab_manual = st.text_input(
+                "Nome da tabela de equipamentos no Supabase:",
+                value=nome_tabela_eq,
+                key="inp_tab_eq_sb",
+            ).strip()
+            if tab_manual and tab_manual != nome_tabela_eq:
+                st.session_state["tabela_equip_supabase"] = tab_manual
+                st.rerun()
+
         with st.form("form_maq_f", clear_on_submit=True):
             id_eq = st.text_input("Tag (Ex: MQ-01):").strip()
             nome_eq = st.text_input("Nome do Equipamento:").strip()
             local_eq = st.text_input("Localização:")
             crit_eq = st.selectbox("Criticidade:", ["Baixa", "Média", "Alta"])
-            if st.form_submit_button("Salvar Equipamento"):
+            if st.form_submit_button("Salvar Equipamento", use_container_width=True):
                 if id_eq and nome_eq:
-                    inserir_supabase("maquinas", {"id": id_eq, "nome": nome_eq, "localizacao": local_eq, "criticidade": crit_eq})
+                    inserir_supabase(
+                        nome_tabela_eq,
+                        {
+                            "id": id_eq,
+                            "nome": nome_eq,
+                            "localizacao": local_eq,
+                            "criticidade": crit_eq,
+                        },
+                    )
                     st.rerun()
+
         if equipamentos:
             st.dataframe(pd.DataFrame(equipamentos), use_container_width=True, hide_index=True)
+        else:
+            st.info(f"Nenhum registro encontrado na tabela '{nome_tabela_eq}'.")
+
+    elif menu_m == "🧰 Lista de Materiais por Equipamento":
+        st.subheader("🧰 Materiais e Peças de Manutenção por Equipamento")
+        if not equipamentos:
+            st.warning(f"Nenhum equipamento carregado da tabela '{nome_tabela_eq}'. Cadastre ou ajuste o nome da tabela em 'Parque de Máquinas'.")
+        else:
+            mapa_eq = {}
+            for eq in equipamentos:
+                eid, enome, label = rotulo_equipamento(eq)
+                mapa_eq[label] = (eid, enome)
+
+            eq_escolhido = st.selectbox(
+                "Selecione o Equipamento:",
+                list(mapa_eq.keys()),
+                key="sel_eq_mat_f",
+            )
+            eq_id_sel, eq_nome_sel = mapa_eq[eq_escolhido]
+
+            with st.form("form_mat_eq_f", clear_on_submit=True):
+                c_m1, c_m2 = st.columns([2, 1])
+                mat_nome = c_m1.text_input("Material / Peça (Ex: Rolamento 6205, Correia B-52):").strip()
+                mat_cod = c_m2.text_input("Código / Referência:").strip()
+                c_m3, c_m4, c_m5 = st.columns([1, 1, 2])
+                mat_qtd = c_m3.number_input("Quantidade:", min_value=0.1, value=1.0, step=0.5, format="%.2f")
+                mat_un = c_m4.selectbox("Unidade:", ["un", "pç", "m", "L", "kg", "kit", "par"])
+                mat_obs = c_m5.text_input("Aplicação / Observação:").strip()
+                if st.form_submit_button("➕ Adicionar Material ao Equipamento", use_container_width=True):
+                    if mat_nome:
+                        ok = inserir_supabase(
+                            "materiais_equipamento",
+                            {
+                                "equipamento_id": eq_id_sel,
+                                "equipamento_nome": eq_nome_sel,
+                                "material": mat_nome,
+                                "codigo_spec": mat_cod,
+                                "quantidade": float(mat_qtd),
+                                "unidade": mat_un,
+                                "observacao": mat_obs,
+                            },
+                        )
+                        if ok:
+                            st.rerun()
+                    else:
+                        st.error("Informe o nome do material ou peça.")
+
+            mats_do_eq = [
+                m for m in todos_materiais
+                if str(m.get("equipamento_id", "")).strip() == eq_id_sel
+                or str(m.get("equipamento_nome", "")).strip() == eq_nome_sel
+            ]
+            if mats_do_eq:
+                df_mat = pd.DataFrame(mats_do_eq)
+                cols_ver = [c for c in ["material", "codigo_spec", "quantidade", "unidade", "observacao"] if c in df_mat.columns]
+                st.dataframe(df_mat[cols_ver], use_container_width=True, hide_index=True)
+
+                opcoes_rem = {f"#{m['id']} - {m.get('material', '')} ({m.get('quantidade', '')} {m.get('unidade', '')})": m["id"] for m in mats_do_eq if "id" in m}
+                if opcoes_rem:
+                    c_r1, c_r2 = st.columns([3, 1])
+                    mat_rem = c_r1.selectbox("Remover item da lista:", list(opcoes_rem.keys()), key="sel_rem_mat_f")
+                    if c_r2.button("🗑️ Remover", use_container_width=True, key="btn_rem_mat_f"):
+                        if excluir_supabase("materiais_equipamento", "id", opcoes_rem[mat_rem]):
+                            st.rerun()
+            else:
+                st.info(f"Nenhum material vinculado a '{eq_escolhido}' ainda.")
 
     elif menu_m == "📅 Ordens de Serviço (OS)":
+        mapa_os = {}
+        for eq in equipamentos:
+            eid, enome, label = rotulo_equipamento(eq)
+            mapa_os[label] = (eid, enome)
+        if not mapa_os:
+            mapa_os["Lavadora Geral"] = ("GERAL", "Lavadora Geral")
+
+        eq_label_os = st.selectbox("Equipamento:", list(mapa_os.keys()), key="sel_eq_os_f")
+        eq_id_os, eq_alvo = mapa_os[eq_label_os]
+
+        mats_os = [
+            m for m in todos_materiais
+            if str(m.get("equipamento_id", "")).strip() == eq_id_os
+            or str(m.get("equipamento_nome", "")).strip() == eq_alvo
+        ]
+        resumo_mats_os = ", ".join(
+            f"{m.get('material', '')} ({m.get('quantidade', '')} {m.get('unidade', '')})"
+            for m in mats_os
+        )
+        if mats_os:
+            st.caption(f"🧰 Materiais vinculados a este equipamento: {resumo_mats_os}")
+
         with st.form("form_os_f", clear_on_submit=True):
-            lista_maq = [m["nome"] for m in equipamentos] if equipamentos else ["Lavadora Geral"]
-            eq_alvo = st.selectbox("Equipamento:", lista_maq)
             periodo = st.selectbox("Frequência:", ["Semanal", "Mensal", "Anual"])
             prazo_manut = st.date_input("Data Prevista:", datetime.date.today())
-            escopo = st.text_area("Escopo do Serviço:")
-            if st.form_submit_button("💾 Abrir OS"):
-                inserir_supabase("planejamento", {"equipamento": eq_alvo, "periodo": periodo, "data_prevista": prazo_manut.strftime("%d/%m/%Y"), "pecas": escopo, "status": "Pendente"})
+            escopo = st.text_area("Escopo do Serviço / Materiais:", value=resumo_mats_os)
+            if st.form_submit_button("💾 Abrir OS", use_container_width=True):
+                inserir_supabase(
+                    "planejamento",
+                    {
+                        "equipamento": eq_alvo,
+                        "periodo": periodo,
+                        "data_prevista": prazo_manut.strftime("%d/%m/%Y"),
+                        "pecas": escopo,
+                        "status": "Pendente",
+                    },
+                )
                 st.rerun()
         if todos_agendamentos:
             st.dataframe(pd.DataFrame(todos_agendamentos), use_container_width=True, hide_index=True)
 
     elif menu_m == "⚠️ Emissão de Permissão de Trabalho (PT)":
-        ordens_pend = [p for p in todos_agendamentos if p.get('status') == "Pendente"]
+        ordens_pend = [p for p in todos_agendamentos if p.get("status") == "Pendente"]
         if ordens_pend:
             opcoes_os = {f"OS #{p['id']} - {p['equipamento']}": p for p in ordens_pend}
             os_sel = st.selectbox("Selecione a OS:", list(opcoes_os.keys()))
@@ -904,11 +1044,15 @@ with aba_manutencao:
                 c_r1, c_r2 = st.columns(2)
                 r_alt = c_r1.checkbox("Trabalho em Altura (NR-35)")
                 r_ele = c_r2.checkbox("Risco Elétrico (NR-10)")
-                if st.form_submit_button("Emitir PT"):
+                if st.form_submit_button("Emitir PT", use_container_width=True):
                     if executante:
-                        st.session_state['pt_gerada_html'] = f"<div class='pt-box'><h2 class='pt-title'>PERMISSÃO DE TRABALHO - OS #{os_dados.get('id')}</h2><p><b>Equipamento:</b> {os_dados.get('equipamento')} | <b>Técnico:</b> {executante}</p></div>"
-            if st.session_state.get('pt_gerada_html'):
-                st.markdown(st.session_state['pt_gerada_html'], unsafe_allow_html=True)
+                        st.session_state["pt_gerada_html"] = (
+                            f"<div class='pt-box'><h2 class='pt-title'>PERMISSÃO DE TRABALHO - OS #{os_dados.get('id')}</h2>"
+                            f"<p><b>Equipamento:</b> {os_dados.get('equipamento')} | <b>Técnico:</b> {executante}</p>"
+                            f"<p><b>Materiais:</b> {os_dados.get('pecas', '-')}</p></div>"
+                        )
+            if st.session_state.get("pt_gerada_html"):
+                st.markdown(st.session_state["pt_gerada_html"], unsafe_allow_html=True)
         else:
             st.info("Nenhuma OS pendente.")
 
