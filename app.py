@@ -1096,6 +1096,14 @@ with aba_manutencao:
                 or str(m.get("equipamento_id", "")).strip().lower() == eq_os_nome.lower()
             ]
 
+            marcar_todos_pt = False
+            if mats_eq_pt:
+                marcar_todos_pt = st.checkbox(
+                    "☑️ Marcar todos os materiais de uma vez",
+                    value=False,
+                    key=f"pt_all_{os_dados.get('id')}",
+                )
+
             with st.form("form_pt_f"):
                 executante = st.text_input("Técnico Executante:")
                 c_r1, c_r2 = st.columns(2)
@@ -1108,7 +1116,11 @@ with aba_manutencao:
                     for idx, m in enumerate(mats_eq_pt):
                         cod = f" [{m.get('codigo_spec')}]" if m.get("codigo_spec") else ""
                         label_mat = f"{m.get('material', '')}{cod} - {m.get('quantidade', '')} {m.get('unidade', '')}"
-                        if st.checkbox(label_mat, value=False, key=f"pt_mat_{os_dados.get('id')}_{m.get('id', idx)}"):
+                        if st.checkbox(
+                            label_mat,
+                            value=marcar_todos_pt,
+                            key=f"pt_mat_{os_dados.get('id')}_{m.get('id', idx)}_{marcar_todos_pt}",
+                        ):
                             mats_marcados.append(label_mat)
                 else:
                     st.caption("Nenhum material cadastrado na lista deste equipamento.")
@@ -1128,8 +1140,11 @@ with aba_manutencao:
                             mats_marcados.append(mat_extra)
                         if mats_marcados:
                             mats_html = "<ul>" + "".join(f"<li>[X] {item}</li>" for item in mats_marcados) + "</ul>"
+                            mats_lista_pdf = [f"[X] {item}" for item in mats_marcados]
                         else:
-                            mats_html = str(os_dados.get("pecas", "-"))
+                            pecas_fallback = str(os_dados.get("pecas", "-"))
+                            mats_html = pecas_fallback
+                            mats_lista_pdf = [pecas_fallback]
 
                         st.session_state["pt_gerada_html"] = (
                             f"<div class='pt-box'>"
@@ -1139,10 +1154,57 @@ with aba_manutencao:
                             f"<p><b>Materiais selecionados:</b></p>{mats_html}"
                             f"</div>"
                         )
+
+                        pdf_pt = FPDF(orientation="P", unit="mm", format="A4")
+                        pdf_pt.add_page()
+                        pdf_pt.set_font("Arial", "B", 15)
+                        pdf_pt.set_text_color(138, 3, 3)
+                        titulo_pt = f"PERMISSAO DE TRABALHO (PT) - OS #{os_dados.get('id')}"
+                        pdf_pt.cell(0, 10, titulo_pt.encode("latin-1", "replace").decode("latin-1"), ln=True, align="C")
+                        pdf_pt.ln(3)
+
+                        pdf_pt.set_text_color(0, 0, 0)
+                        pdf_pt.set_font("Arial", "", 10)
+                        linhas_cab = [
+                            f"Emitido em: {dt_internal.now().strftime('%d/%m/%Y %H:%M')} | Emitente: {st.session_state.get('usuario_nome', '-')}",
+                            f"Equipamento: {eq_os_nome}",
+                            f"Tecnico Executante: {executante}",
+                            f"Riscos: {riscos_txt}",
+                        ]
+                        for ln_txt in linhas_cab:
+                            pdf_pt.multi_cell(0, 7, ln_txt.encode("latin-1", "replace").decode("latin-1"))
+
+                        pdf_pt.ln(4)
+                        pdf_pt.set_font("Arial", "B", 11)
+                        pdf_pt.cell(0, 8, "Materiais selecionados:", ln=True)
+                        pdf_pt.set_font("Arial", "", 10)
+                        for m_txt in mats_lista_pdf:
+                            pdf_pt.multi_cell(0, 6, m_txt.encode("latin-1", "replace").decode("latin-1"))
+
+                        pdf_pt.ln(14)
+                        pdf_pt.cell(90, 6, "_________________________________", align="C")
+                        pdf_pt.cell(90, 6, "_________________________________", ln=True, align="C")
+                        pdf_pt.cell(90, 6, "Assinatura Emitente / Supervisor", align="C")
+                        pdf_pt.cell(90, 6, "Assinatura Tecnico Executante", ln=True, align="C")
+
+                        st.session_state["pt_gerada_pdf"] = bytes(pdf_pt.output())
+                        st.session_state["pt_os_id"] = os_dados.get("id")
+                    else:
+                        st.error("Informe o nome do técnico executante antes de emitir a PT.")
+
             if st.session_state.get("pt_gerada_html"):
                 st.markdown(st.session_state["pt_gerada_html"], unsafe_allow_html=True)
+                if st.session_state.get("pt_gerada_pdf"):
+                    st.download_button(
+                        label="📄 Baixar PT em PDF (.pdf)",
+                        data=st.session_state["pt_gerada_pdf"],
+                        file_name=f"PT_OS_{st.session_state.get('pt_os_id', 'manutencao')}.pdf",
+                        mime="application/pdf",
+                        use_container_width=True,
+                    )
         else:
             st.info("Nenhuma OS pendente.")
+
 
 # ==============================================================================
 # APP 5: INSUMOS, ÁGUA & ESTOQUE DE QUÍMICOS (COM TOTAL, SAÍDA E ABASTECIMENTO)
