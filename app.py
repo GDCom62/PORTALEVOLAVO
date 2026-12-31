@@ -1082,17 +1082,39 @@ with aba_manutencao:
         if todos_agendamentos:
             st.dataframe(pd.DataFrame(todos_agendamentos), use_container_width=True, hide_index=True)
 
-    elif menu_m == "⚠️ Emissão de PT":
+       elif menu_m == "⚠️ Emissão de PT":
         ordens_pend = [p for p in todos_agendamentos if p.get("status") == "Pendente"]
         if ordens_pend:
             opcoes_os = {f"OS #{p['id']} - {p['equipamento']}": p for p in ordens_pend}
             os_sel = st.selectbox("Selecione a OS:", list(opcoes_os.keys()))
             os_dados = opcoes_os[os_sel]
+            eq_os_nome = str(os_dados.get("equipamento", "")).strip()
+
+            mats_eq_pt = [
+                m for m in todos_materiais
+                if str(m.get("equipamento_nome", "")).strip().lower() == eq_os_nome.lower()
+                or str(m.get("equipamento_id", "")).strip().lower() == eq_os_nome.lower()
+            ]
+
             with st.form("form_pt_f"):
                 executante = st.text_input("Técnico Executante:")
                 c_r1, c_r2 = st.columns(2)
                 r_alt = c_r1.checkbox("Trabalho em Altura (NR-35)")
                 r_ele = c_r2.checkbox("Risco Elétrico (NR-10)")
+
+                st.markdown("**🧰 Marque os materiais necessários para esta manutenção:**")
+                mats_marcados = []
+                if mats_eq_pt:
+                    for idx, m in enumerate(mats_eq_pt):
+                        cod = f" [{m.get('codigo_spec')}]" if m.get("codigo_spec") else ""
+                        label_mat = f"{m.get('material', '')}{cod} - {m.get('quantidade', '')} {m.get('unidade', '')}"
+                        if st.checkbox(label_mat, value=False, key=f"pt_mat_{os_dados.get('id')}_{m.get('id', idx)}"):
+                            mats_marcados.append(label_mat)
+                else:
+                    st.caption("Nenhum material cadastrado na lista deste equipamento.")
+
+                mat_extra = st.text_input("Material extra (opcional):").strip()
+
                 if st.form_submit_button("Emitir PT", use_container_width=True):
                     if executante:
                         riscos = []
@@ -1101,12 +1123,20 @@ with aba_manutencao:
                         if r_ele:
                             riscos.append("Risco Elétrico (NR-10)")
                         riscos_txt = ", ".join(riscos) if riscos else "Nenhum risco especial marcado"
+
+                        if mat_extra:
+                            mats_marcados.append(mat_extra)
+                        if mats_marcados:
+                            mats_html = "<ul>" + "".join(f"<li>[X] {item}</li>" for item in mats_marcados) + "</ul>"
+                        else:
+                            mats_html = str(os_dados.get("pecas", "-"))
+
                         st.session_state["pt_gerada_html"] = (
                             f"<div class='pt-box'>"
                             f"<h2 class='pt-title'>PERMISSÃO DE TRABALHO - OS #{os_dados.get('id')}</h2>"
-                            f"<p><b>Equipamento:</b> {os_dados.get('equipamento')} | <b>Técnico:</b> {executante}</p>"
+                            f"<p><b>Equipamento:</b> {eq_os_nome} | <b>Técnico:</b> {executante}</p>"
                             f"<p><b>Riscos:</b> {riscos_txt}</p>"
-                            f"<p><b>Materiais:</b> {os_dados.get('pecas', '-')}</p>"
+                            f"<p><b>Materiais selecionados:</b></p>{mats_html}"
                             f"</div>"
                         )
             if st.session_state.get("pt_gerada_html"):
