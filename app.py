@@ -1169,6 +1169,96 @@ with aba_manutencao:
                 st.dataframe(df_os, use_container_width=True, hide_index=True)
             else:
                 st.info("Nenhuma OS cadastrada.")
+        with tab_rel_os:
+            st.subheader("📊 Relatório de OS Concluídas por Equipamento")
+            os_concluidas = [
+                p for p in todos_agendamentos
+                if str(p.get("status", "")).strip() == "Concluída"
+            ]
+            if not os_concluidas:
+                st.info("Nenhuma OS concluída para gerar o relatório ainda.")
+            else:
+                df_rel = pd.DataFrame(os_concluidas).copy()
+                for col_gar in ["tipo_manutencao", "periodo", "equipamento", "executante", "data_hora_inicio", "data_hora_fim", "pecas"]:
+                    if col_gar not in df_rel.columns:
+                        df_rel[col_gar] = ""
+
+                dt_ini_s = pd.to_datetime(df_rel["data_hora_inicio"], format="%d/%m/%Y %H:%M", errors="coerce")
+                dt_fim_s = pd.to_datetime(df_rel["data_hora_fim"], format="%d/%m/%Y %H:%M", errors="coerce")
+                df_rel["horas_gastas"] = ((dt_fim_s - dt_ini_s).dt.total_seconds() / 3600.0).clip(lower=0).fillna(0.0).round(2)
+                df_rel["tipo_limpo"] = df_rel["tipo_manutencao"].replace("", pd.NA).fillna(df_rel["periodo"]).fillna("Não informado")
+
+                visao_os = st.selectbox(
+                    "Agrupar relatório por:",
+                    ["Semanal", "Mensal", "Anual"],
+                    index=1,
+                    key="visao_rel_os_manut",
+                )
+                dt_ref = dt_fim_s.fillna(dt_ini_s)
+                if visao_os == "Semanal":
+                    df_rel["Periodo"] = dt_ref.dt.strftime("%Y - Sem %W").fillna("Sem data")
+                elif visao_os == "Mensal":
+                    df_rel["Periodo"] = dt_ref.dt.strftime("%Y-%m").fillna("Sem data")
+                else:
+                    df_rel["Periodo"] = dt_ref.dt.strftime("%Y").fillna("Sem data")
+
+                resumo_os = (
+                    df_rel.groupby(["Periodo", "equipamento", "tipo_limpo"], dropna=False)
+                    .agg(
+                        Qtd_OS=("id", "count"),
+                        Horas_Totais=("horas_gastas", "sum"),
+                        Materiais_Usados=("pecas", lambda s: "; ".join(dict.fromkeys([str(x).strip() for x in s if str(x).strip()]))),
+                    )
+                    .reset_index()
+                    .sort_values(by=["Periodo", "Horas_Totais"], ascending=[False, False])
+                )
+                resumo_os["Horas_Totais"] = resumo_os["Horas_Totais"].round(2)
+                resumo_os.columns = [
+                    f"Período ({visao_os})",
+                    "Equipamento",
+                    "Tipo",
+                    "Qtd OS",
+                    "Horas Gastas",
+                    "Materiais Usados",
+                ]
+
+                k1, k2, k3 = st.columns(3)
+                k1.metric("OS Concluídas", f"{len(df_rel)}")
+                k2.metric("Tempo Total", f"{df_rel['horas_gastas'].sum():.2f} h")
+                k3.metric("Equipamentos Atendidos", f"{df_rel['equipamento'].nunique()}")
+
+                st.dataframe(resumo_os, use_container_width=True, hide_index=True)
+
+                detalhe_cols = ["Periodo", "id", "equipamento", "tipo_limpo", "periodo", "executante", "data_hora_inicio", "data_hora_fim", "horas_gastas", "pecas"]
+                df_det_export = df_rel[detalhe_cols].copy()
+                df_det_export.columns = ["Período", "OS", "Equipamento", "Tipo", "Periodicidade", "Executante", "Início", "Término", "Horas", "Materiais"]
+
+                c_ex1, c_ex2 = st.columns(2)
+                with c_ex1:
+                    buf_os = io.BytesIO()
+                    with pd.ExcelWriter(buf_os, engine="xlsxwriter") as wr:
+                        resumo_os.to_excel(wr, index=False, sheet_name=f"Resumo_{visao_os}")
+                        df_det_export.to_excel(wr, index=False, sheet_name="OS_Detalhadas")
+                    st.download_button(
+                        label=f"📥 Baixar Excel ({visao_os})",
+                        data=buf_os.getvalue(),
+                        file_name=f"Relatorio_Manutencao_{visao_os}.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        use_container_width=True,
+                    )
+                with c_ex2:
+                    pdf_os = gerar_pdf_gerencial(
+                        resumo_os,
+                        f"RELATORIO DE MANUTENCAO - OS CONCLUIDAS ({visao_os.upper()})",
+                        f"Total de OS: {len(df_rel)} | Horas: {df_rel['horas_gastas'].sum():.2f} h",
+                    )
+                    st.download_button(
+                        label=f"📄 Baixar PDF Gerência ({visao_os})",
+                        data=pdf_os,
+                        file_name=f"Relatorio_Manutencao_{visao_os}.pdf",
+                        mime="application/pdf",
+                        use_container_width=True,
+                    )
 
     elif menu_m == "⚠️ Emissão de PT":
         ordens_pend = [p for p in todos_agendamentos if p.get("status") == "Pendente"]
