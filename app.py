@@ -859,8 +859,62 @@ with aba_operacional:
         st.success("Conectado ao banco PostgreSQL.")
 
 # ==============================================================================
-# APP 4: MANUTENÇÃO & PT (COM BANCO DE EQUIPAMENTOS E MATERIAIS POR MÁQUINA)
+# APP 4: MANUTENÇÃO & PT (CONECTADO AO PROJETO [supabase] DE EQUIPAMENTOS)
 # ==============================================================================
+_sb_manut_cfg = st.secrets.get("supabase", {})
+MANUT_SB_URL = str(_sb_manut_cfg.get("url", "https://auhaaqvzuajrwqhzxybu.supabase.co")).strip().rstrip("/")
+MANUT_SB_KEY = str(_sb_manut_cfg.get("key", "sb_publishable_9WXXCss6nvGEspViiebUBg_ZWJ8lseh")).strip()
+
+def _manut_headers(prefer=""):
+    h = {
+        "apikey": MANUT_SB_KEY,
+        "Authorization": f"Bearer {MANUT_SB_KEY}",
+        "Content-Type": "application/json",
+    }
+    if prefer:
+        h["Prefer"] = prefer
+    return h
+
+def buscar_manut_sb(tabela: str, filtro: str = ""):
+    url = f"{MANUT_SB_URL}/rest/v1/{tabela}?select=*{('&' + filtro) if filtro else ''}"
+    try:
+        res = requests.get(url, headers=_manut_headers())
+        if res.status_code == 200:
+            return res.json()
+    except Exception:
+        pass
+    return []
+
+def inserir_manut_sb(tabela: str, payload: dict):
+    try:
+        res = requests.post(
+            f"{MANUT_SB_URL}/rest/v1/{tabela}",
+            headers=_manut_headers("return=representation"),
+            json=payload,
+        )
+        if 200 <= res.status_code <= 299:
+            time.sleep(0.35)
+            return True
+        st.error(f"Erro ao gravar em '{tabela}' ({res.status_code}): {res.text}")
+    except Exception as e:
+        st.error(f"Falha ao conectar no banco de manutenção: {e}")
+    return False
+
+def excluir_manut_sb(tabela: str, coluna_id: str, valor_id):
+    try:
+        val_enc = requests.utils.quote(str(valor_id))
+        res = requests.delete(
+            f"{MANUT_SB_URL}/rest/v1/{tabela}?{coluna_id}=eq.{val_enc}",
+            headers=_manut_headers(),
+        )
+        if 200 <= res.status_code <= 299:
+            time.sleep(0.35)
+            return True
+        st.error(f"Erro ao excluir em '{tabela}' ({res.status_code}): {res.text}")
+    except Exception as e:
+        st.error(f"Falha ao excluir no banco de manutenção: {e}")
+    return False
+
 with aba_manutencao:
     st.title("⚙️ Manutenção Industrial e Permissão de Trabalho (PT)")
     menu_m = st.selectbox(
@@ -875,18 +929,18 @@ with aba_manutencao:
     )
 
     nome_tabela_eq = st.session_state.get("tabela_equip_supabase", "maquinas")
-    equipamentos = buscar_supabase(nome_tabela_eq)
+    equipamentos = buscar_manut_sb(nome_tabela_eq)
     if not equipamentos and nome_tabela_eq == "maquinas":
         for tentativa in ["equipamentos", "Equipamentos", "Maquinas"]:
-            achou = buscar_supabase(tentativa)
+            achou = buscar_manut_sb(tentativa)
             if achou:
                 equipamentos = achou
                 nome_tabela_eq = tentativa
                 st.session_state["tabela_equip_supabase"] = tentativa
                 break
 
-    todos_agendamentos = buscar_supabase("planejamento")
-    todos_materiais = buscar_supabase("materiais_equipamento", "order=id.desc")
+    todos_agendamentos = buscar_manut_sb("planejamento")
+    todos_materiais = buscar_manut_sb("materiais_equipamento", "order=id.desc")
 
     def rotulo_equipamento(eq):
         eq_id = str(eq.get("id", eq.get("tag", eq.get("codigo", "")))).strip()
@@ -894,9 +948,9 @@ with aba_manutencao:
         return eq_id, eq_nome, f"{eq_id} - {eq_nome}" if eq_id else eq_nome
 
     if menu_m == "🔍 Parque de Máquinas":
-        with st.expander("⚙️ Origem da Tabela no Supabase"):
+        with st.expander("⚙️ Origem da Tabela no Projeto de Manutenção"):
             tab_manual = st.text_input(
-                "Nome da tabela de equipamentos no Supabase:",
+                "Nome da tabela de equipamentos:",
                 value=nome_tabela_eq,
                 key="inp_tab_eq_sb",
             ).strip()
@@ -911,7 +965,7 @@ with aba_manutencao:
             crit_eq = st.selectbox("Criticidade:", ["Baixa", "Média", "Alta"])
             if st.form_submit_button("Salvar Equipamento", use_container_width=True):
                 if id_eq and nome_eq:
-                    inserir_supabase(
+                    if inserir_manut_sb(
                         nome_tabela_eq,
                         {
                             "id": id_eq,
@@ -919,8 +973,8 @@ with aba_manutencao:
                             "localizacao": local_eq,
                             "criticidade": crit_eq,
                         },
-                    )
-                    st.rerun()
+                    ):
+                        st.rerun()
 
         if equipamentos:
             st.dataframe(pd.DataFrame(equipamentos), use_container_width=True, hide_index=True)
@@ -930,18 +984,14 @@ with aba_manutencao:
     elif menu_m == "🧰 Lista de Materiais por Equipamento":
         st.subheader("🧰 Materiais e Peças de Manutenção por Equipamento")
         if not equipamentos:
-            st.warning(f"Nenhum equipamento carregado da tabela '{nome_tabela_eq}'. Cadastre ou ajuste o nome da tabela em 'Parque de Máquinas'.")
+            st.warning(f"Nenhum equipamento carregado da tabela '{nome_tabela_eq}'. Ajuste o nome da tabela em 'Parque de Máquinas'.")
         else:
             mapa_eq = {}
             for eq in equipamentos:
                 eid, enome, label = rotulo_equipamento(eq)
                 mapa_eq[label] = (eid, enome)
 
-            eq_escolhido = st.selectbox(
-                "Selecione o Equipamento:",
-                list(mapa_eq.keys()),
-                key="sel_eq_mat_f",
-            )
+            eq_escolhido = st.selectbox("Selecione o Equipamento:", list(mapa_eq.keys()), key="sel_eq_mat_f")
             eq_id_sel, eq_nome_sel = mapa_eq[eq_escolhido]
 
             with st.form("form_mat_eq_f", clear_on_submit=True):
@@ -954,7 +1004,7 @@ with aba_manutencao:
                 mat_obs = c_m5.text_input("Aplicação / Observação:").strip()
                 if st.form_submit_button("➕ Adicionar Material ao Equipamento", use_container_width=True):
                     if mat_nome:
-                        ok = inserir_supabase(
+                        if inserir_manut_sb(
                             "materiais_equipamento",
                             {
                                 "equipamento_id": eq_id_sel,
@@ -965,8 +1015,7 @@ with aba_manutencao:
                                 "unidade": mat_un,
                                 "observacao": mat_obs,
                             },
-                        )
-                        if ok:
+                        ):
                             st.rerun()
                     else:
                         st.error("Informe o nome do material ou peça.")
@@ -986,7 +1035,7 @@ with aba_manutencao:
                     c_r1, c_r2 = st.columns([3, 1])
                     mat_rem = c_r1.selectbox("Remover item da lista:", list(opcoes_rem.keys()), key="sel_rem_mat_f")
                     if c_r2.button("🗑️ Remover", use_container_width=True, key="btn_rem_mat_f"):
-                        if excluir_supabase("materiais_equipamento", "id", opcoes_rem[mat_rem]):
+                        if excluir_manut_sb("materiais_equipamento", "id", opcoes_rem[mat_rem]):
                             st.rerun()
             else:
                 st.info(f"Nenhum material vinculado a '{eq_escolhido}' ainda.")
@@ -1019,7 +1068,7 @@ with aba_manutencao:
             prazo_manut = st.date_input("Data Prevista:", datetime.date.today())
             escopo = st.text_area("Escopo do Serviço / Materiais:", value=resumo_mats_os)
             if st.form_submit_button("💾 Abrir OS", use_container_width=True):
-                inserir_supabase(
+                if inserir_manut_sb(
                     "planejamento",
                     {
                         "equipamento": eq_alvo,
@@ -1028,12 +1077,12 @@ with aba_manutencao:
                         "pecas": escopo,
                         "status": "Pendente",
                     },
-                )
-                st.rerun()
+                ):
+                    st.rerun()
         if todos_agendamentos:
             st.dataframe(pd.DataFrame(todos_agendamentos), use_container_width=True, hide_index=True)
 
-    elif menu_m == "⚠️ Emissão de Permissão de Trabalho (PT)":
+    elif menu_m == "⚠️ Emissão de PT":
         ordens_pend = [p for p in todos_agendamentos if p.get("status") == "Pendente"]
         if ordens_pend:
             opcoes_os = {f"OS #{p['id']} - {p['equipamento']}": p for p in ordens_pend}
@@ -1046,10 +1095,19 @@ with aba_manutencao:
                 r_ele = c_r2.checkbox("Risco Elétrico (NR-10)")
                 if st.form_submit_button("Emitir PT", use_container_width=True):
                     if executante:
+                        riscos = []
+                        if r_alt:
+                            riscos.append("Trabalho em Altura (NR-35)")
+                        if r_ele:
+                            riscos.append("Risco Elétrico (NR-10)")
+                        riscos_txt = ", ".join(riscos) if riscos else "Nenhum risco especial marcado"
                         st.session_state["pt_gerada_html"] = (
-                            f"<div class='pt-box'><h2 class='pt-title'>PERMISSÃO DE TRABALHO - OS #{os_dados.get('id')}</h2>"
+                            f"<div class='pt-box'>"
+                            f"<h2 class='pt-title'>PERMISSÃO DE TRABALHO - OS #{os_dados.get('id')}</h2>"
                             f"<p><b>Equipamento:</b> {os_dados.get('equipamento')} | <b>Técnico:</b> {executante}</p>"
-                            f"<p><b>Materiais:</b> {os_dados.get('pecas', '-')}</p></div>"
+                            f"<p><b>Riscos:</b> {riscos_txt}</p>"
+                            f"<p><b>Materiais:</b> {os_dados.get('pecas', '-')}</p>"
+                            f"</div>"
                         )
             if st.session_state.get("pt_gerada_html"):
                 st.markdown(st.session_state["pt_gerada_html"], unsafe_allow_html=True)
